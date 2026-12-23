@@ -2,252 +2,212 @@
 @tailwind components;
 @tailwind utilities;
 
-/* =======================================================
-   GHOST_CODE DESIGN SYSTEM
-   Apple + Stripe + Vercel + Linear + Cinematic R3F
-======================================================= */
-
 :root {
-  /* Base colors */
-  --background: #05070d;
-  --foreground: #f8fafc;
-
-  /* Glass */
-  --glass: rgba(13, 42, 69, 0.55);
-  --glass-border: rgba(0, 217, 255, 0.18);
-
-  /* Core */
-  --core: #00ffff;
-  --core-glow: #3fe8ff;
-
-  /* Ghost */
-  --ghost: #ff4d6d;
-  --ghost-dark: #7a001b;
-
-  /* UI */
-  --panel: rgba(9, 18, 31, 0.75);
-
-  /* Effects */
-  --blur-glass: 20px;
-  --blur-cinematic: 40px;
-
-  /* Layout */
-  --radius-card: 24px;
-  --radius-panel: 32px;
+  --gc-ink: #080a0f;
+  --gc-surface: rgba(11, 14, 21, 0.88);
+  --gc-surface-strong: rgba(8, 10, 16, 0.96);
+  --gc-paper: #f4efe6;
+  --gc-paper-70: rgba(244, 239, 230, 0.72);
+  --gc-paper-50: rgba(244, 239, 230, 0.52);
+  --gc-paper-25: rgba(244, 239, 230, 0.22);
+  --gc-border: rgba(244, 239, 230, 0.14);
+  --gc-amber: #d9a45b;
+  --gc-cyan: #38d9f5;
+  --gc-crimson: #e14b63;
+  --gc-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
-
-/* =======================================================
-   RESET
-======================================================= */
 
 *,
 *::before,
 *::after {
-  margin: 0;
-  padding: 0;
   box-sizing: border-box;
 }
 
-/* =======================================================
-   DOCUMENT
-======================================================= */
-
 html {
   width: 100%;
-  height: 100%;
-
-  background: var(--background);
-
-  scroll-behavior: auto;
-
+  background: var(--gc-ink);
+  color: var(--gc-paper);
   overflow-x: hidden;
+  scrollbar-width: none;
+}
 
-  text-rendering: optimizeLegibility;
-
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+html::-webkit-scrollbar {
+  display: none;
 }
 
 body {
+  margin: 0;
   width: 100%;
   min-height: 100vh;
-
-  background: var(--background);
-
-  color: var(--foreground);
-
+  background: var(--gc-ink);
+  color: var(--gc-paper);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   overflow-x: hidden;
-
-  font-family:
-    Inter,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* =======================================================
-   NEXT ROOT
-======================================================= */
-
-#__next {
-  width: 100%;
-  min-height: 100vh;
-}
-
-/* =======================================================
-   CANVAS
-======================================================= */
-
-canvas {
-  display: block;
-
-  width: 100%;
-  height: 100%;
-
-  outline: none;
-
-  touch-action: none;
-
-  user-select: none;
-}
-
-/* =======================================================
-   SELECTION
-======================================================= */
-
-::selection {
-  background: rgba(0, 217, 255, 0.3);
-}
-
-/* =======================================================
-   SCROLLBAR
-======================================================= */
-
-::-webkit-scrollbar {
-  width: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: #05070d;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(0, 217, 255, 0.25);
-  border-radius: 999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 217, 255, 0.45);
-}
-
-/* =======================================================
-   CINEMATIC SECTION
-======================================================= */
-
-.section {
-  position: relative;
-
-  width: 100%;
-
-  min-height: 100vh;
-
+body.gc-locked {
   overflow: hidden;
 }
 
-/* =======================================================
-   GLASS
-======================================================= */
-
-.glass {
-  background: var(--glass);
-
-  border: 1px solid var(--glass-border);
-
-  backdrop-filter: blur(var(--blur-glass));
-  -webkit-backdrop-filter: blur(var(--blur-glass));
-
-  border-radius: var(--radius-card);
-
-  box-shadow:
-    0px 8px 32px rgba(0,0,0,0.35),
-    0px 0px 30px rgba(0,217,255,0.10);
+.font-display {
+  font-family: var(--font-display), Georgia, serif;
 }
 
-/* =======================================================
-   CORE GLOW
-======================================================= */
-
-.core-glow {
-  box-shadow:
-    0px 0px 30px rgba(0,255,255,0.25),
-    0px 0px 80px rgba(0,255,255,0.15),
-    0px 0px 140px rgba(0,255,255,0.08);
+.font-mono-tabular {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
-/* =======================================================
-   GHOST GLOW
-======================================================= */
-
-.ghost-glow {
-  box-shadow:
-    0px 0px 30px rgba(255,77,109,0.35),
-    0px 0px 70px rgba(255,77,109,0.15),
-    0px 0px 140px rgba(255,77,109,0.05);
+:focus-visible {
+  outline: 1.5px solid var(--gc-amber);
+  outline-offset: 3px;
 }
 
-/* =======================================================
-   HUD PANEL
-======================================================= */
-
-.hud {
-  background: var(--panel);
-
-  border: 1px solid rgba(255,255,255,0.08);
-
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-
-  border-radius: var(--radius-panel);
+/* Preloader border reveal inspired by Course of Empire */
+@property --gc-load-r {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
 }
 
-/* =======================================================
-   OVERLAYS
-======================================================= */
-
-.overlay {
+.gc-preloader-frame::before {
+  content: "";
   position: absolute;
-
   inset: 0;
-
+  border: 1px solid rgba(244, 239, 230, 0.55);
+  --gc-load-r: calc(6% + var(--gc-load, 0) * 2.2%);
+  -webkit-mask-image: radial-gradient(
+    var(--gc-load-r) var(--gc-load-r) at 0 0,
+    #000 55%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    var(--gc-load-r) var(--gc-load-r) at 0 0,
+    #000 55%,
+    transparent 100%
+  );
+  transition: --gc-load-r 900ms var(--gc-ease);
   pointer-events: none;
 }
 
-/* =======================================================
-   GRADIENT TEXT
-======================================================= */
+.gc-preloader-frame[data-full="true"]::before {
+  --gc-load-r: 300%;
+}
 
-.text-cyan-gradient {
-  background: linear-gradient(
-    180deg,
-    #ffffff,
-    #3fe8ff
+/* Organic radial dissolve on Enter */
+@keyframes gc-dissolve-out {
+  0% {
+    clip-path: circle(120% at 50% 50%);
+    opacity: 1;
+  }
+  100% {
+    clip-path: circle(0% at 50% 50%);
+    opacity: 0;
+  }
+}
+
+.gc-preloader-dissolve {
+  animation: gc-dissolve-out 1100ms var(--gc-ease) forwards;
+}
+
+/* Sound equalizer bars */
+@keyframes gc-sound-bar {
+  from {
+    transform: scaleY(0.35);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.gc-sound-bar {
+  transform-origin: center;
+  animation: gc-sound-bar 1.05s ease-in-out infinite alternate;
+}
+
+/* Spotlight hover card */
+.gc-spotlight-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.gc-spotlight-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
+  background: radial-gradient(
+    280px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(217, 164, 91, 0.14),
+    transparent 70%
   );
-
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
 }
 
-/* =======================================================
-   PERFORMANCE
-======================================================= */
-
-img,
-video {
-  max-width: 100%;
-  display: block;
+.gc-spotlight-card:hover::after {
+  opacity: 1;
 }
 
-button {
-  font: inherit;
+/* 3D card flip */
+.gc-flip-scene {
+  perspective: 1100px;
+}
+
+.gc-flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 680ms var(--gc-ease);
+}
+
+.gc-flip-inner[data-flipped="true"] {
+  transform: rotateY(180deg);
+}
+
+.gc-flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.gc-flip-back {
+  transform: rotateY(180deg);
+}
+
+/* Upload scan beam animation */
+@keyframes gc-scan-sweep {
+  0% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(420%);
+  }
+}
+
+.gc-scan-beam {
+  animation: gc-scan-sweep 1.8s linear infinite;
+}
+
+/* Fine pointer custom cursor */
+.gc-has-cursor,
+.gc-has-cursor * {
+  cursor: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gc-preloader-dissolve {
+    animation: none;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .gc-sound-bar,
+  .gc-scan-beam {
+    animation: none;
+  }
+  .gc-flip-inner {
+    transition-duration: 1ms;
+  }
 }
