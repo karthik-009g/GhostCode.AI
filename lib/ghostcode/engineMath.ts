@@ -344,3 +344,115 @@ export function sampleAmbientMix(progress: number): {
     breach: clamp(breach, 0, 1),
   };
 }
+
+/**
+ * Strictly monotonic editorial speed-ramp curve [0..1] -> [0..1].
+ * Slows gently inside hero story beats (Acts 1, 2, 3, 5) and glides faster
+ * across transition thresholds (monolith wipe near 0.22 and bridge pass-through near 0.74).
+ */
+export function warpProgress(p: number): number {
+  const x = clamp(p, 0, 1);
+  if (x === 0 || x === 1) return x;
+
+  // Integrate a strictly positive speed profile using deterministic fixed Simpson/midpoint table
+  const steps = 128;
+  const speedAt = (u: number): number => {
+    const wipe1 = Math.exp(-Math.pow((u - 0.22) / 0.055, 2));
+    const wipe2 = Math.exp(-Math.pow((u - 0.74) / 0.06, 2));
+    const beatSlow =
+      0.26 * Math.exp(-Math.pow((u - 0.08) / 0.075, 2)) +
+      0.24 * Math.exp(-Math.pow((u - 0.32) / 0.07, 2)) +
+      0.28 * Math.exp(-Math.pow((u - 0.53) / 0.085, 2)) +
+      0.32 * Math.exp(-Math.pow((u - 0.91) / 0.08, 2));
+    return Math.max(0.35, 1.0 + 0.85 * wipe1 + 0.95 * wipe2 - beatSlow);
+  };
+
+  let total = 0;
+  let partial = 0;
+  const dx = 1 / steps;
+  for (let i = 0; i < steps; i++) {
+    const uMid = (i + 0.5) * dx;
+    const val = speedAt(uMid) * dx;
+    total += val;
+    const segEnd = (i + 1) * dx;
+    if (segEnd <= x) {
+      partial += val;
+    } else if (i * dx < x) {
+      const frac = (x - i * dx) / dx;
+      partial += val * frac;
+    }
+  }
+  return clamp(partial / Math.max(total, 1e-6), 0, 1);
+}
+
+/**
+ * Alignment interpolation factor [0..1] driving Act 3 slab rotation & slide
+ * smoothly from fractured offset into plumb architectural alignment.
+ */
+export function computeAlignmentFactor(
+  progress: number,
+  slabIndex = 0,
+  slabCount = 1,
+): number {
+  const count = Math.max(1, slabCount);
+  const staggerSpan = count > 1 ? 0.08 : 0;
+  const frac = count > 1 ? clamp(slabIndex / (count - 1), 0, 1) : 0;
+  const start = 0.4 + frac * staggerSpan;
+  const end = 0.64 - (1 - frac) * staggerSpan * 0.5;
+  return smoothstep(start, Math.max(start + 0.04, end), progress);
+}
+
+/**
+ * Smoothly fades the EditorialHUD chapter block out during foreground transition wipes
+ * (0.20–0.26 monolith wipe and 0.70–0.76 bridge pass-through) so text never collides.
+ */
+export function computeHudTransitionOpacity(progress: number): number {
+  const p = clamp(progress, 0, 1);
+  // Wipe 1 window: fade out 0.18->0.205, hold 0, fade in 0.255->0.28
+  const w1Out = 1 - smoothstep(0.18, 0.205, p);
+  const w1In = smoothstep(0.255, 0.28, p);
+  const w1 = p < 0.23 ? w1Out : w1In;
+
+  // Wipe 2 window: fade out 0.68->0.705, hold 0, fade in 0.755->0.78
+  const w2Out = 1 - smoothstep(0.68, 0.705, p);
+  const w2In = smoothstep(0.755, 0.78, p);
+  const w2 = p < 0.73 ? w2Out : w2In;
+
+  return clamp(Math.min(w1, w2), 0, 1);
+}
+
+/**
+ * Gentle velocity-linked camera banking roll in radians, clamped strictly to ±maxDeg
+ * and settling cleanly to 0 when idle.
+ */
+export function computeVelocityRoll(velocity: number, maxDeg = 2.5): number {
+  if (!Number.isFinite(velocity) || Math.abs(velocity) < 1e-4) return 0;
+  const maxRad = (Math.abs(maxDeg) * Math.PI) / 180;
+  return clamp(Math.tanh(velocity * 1.8) * maxRad, -maxRad, maxRad);
+}
+
+/**
+ * Portrait 9:16 framing adjustment widening vertical FOV by +8° and pulling camera Z back
+ * so monolith edges never clip during portrait capture or mobile viewing.
+ */
+export function computePortraitFraming(
+  baseFov: number,
+  isPortrait: boolean,
+): { fov: number; zPullback: number } {
+  if (!isPortrait) return { fov: baseFov, zPullback: 0 };
+  return {
+    fov: baseFov + 8,
+    zPullback: 4.5,
+  };
+}
+
+/**
+ * Subtle charcoal mist wipe opacity [0..1] across the seamless 12-second autoplay loop seam.
+ */
+export function computeLoopSeamFade(loopPhase: number): number {
+  const t = ((loopPhase % 1) + 1) % 1;
+  const fadeOut = smoothstep(0.945, 0.995, t);
+  const fadeIn = 1 - smoothstep(0.005, 0.055, t);
+  return clamp(Math.max(fadeOut, fadeIn), 0, 1);
+}
+

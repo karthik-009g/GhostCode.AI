@@ -3,8 +3,8 @@ import * as THREE from "three";
 import type { BuildingConfig } from "@/config/ghostcode.config";
 import type { ProceduralTexturePack } from "./proceduralTextures";
 import {
+  createBoardFormedConcreteTextures,
   createDistantMetropolisMaterial,
-  createInteriorParallaxGlassMaterial,
   createPhotorealWaterMaterial,
   createVolumetricSkyDomeMaterial,
   createWetPlazaMaterial,
@@ -25,11 +25,14 @@ export interface TowerRuntimeHandle {
 }
 
 export interface SharedArchitectMaterials {
-  basalt: THREE.MeshPhysicalMaterial;
-  travertine: THREE.MeshPhysicalMaterial;
-  darkSteel: THREE.MeshPhysicalMaterial;
-  brushedTitanium: THREE.MeshPhysicalMaterial;
-  bronze: THREE.MeshPhysicalMaterial;
+  basalt: THREE.MeshStandardMaterial;
+  travertine: THREE.MeshStandardMaterial;
+  darkSteel: THREE.MeshStandardMaterial;
+  brushedTitanium: THREE.MeshStandardMaterial;
+  bronze: THREE.MeshStandardMaterial;
+  frostedGlass: THREE.MeshPhysicalMaterial;
+  tungstenSlit: THREE.MeshStandardMaterial;
+  ghostSlit: THREE.MeshStandardMaterial;
   ghostBasalt: THREE.MeshStandardMaterial;
   foliage: THREE.MeshStandardMaterial;
   xrayShell: THREE.ShaderMaterial;
@@ -43,11 +46,11 @@ export interface SharedArchitectMaterials {
   dispose: () => void;
 }
 
-/** Creates a chamfered architectural footprint Shape (eliminates sharp 90° box look). */
+/** Creates a subtly chamfered architectural footprint Shape for crisp concrete edges. */
 function createChamferedRectShape(w: number, d: number, chamfer: number): THREE.Shape {
   const hw = w * 0.5;
   const hd = d * 0.5;
-  const c = Math.min(chamfer, hw * 0.45, hd * 0.45);
+  const c = Math.min(chamfer, hw * 0.42, hd * 0.42);
   const s = new THREE.Shape();
   s.moveTo(-hw + c, -hd);
   s.lineTo(hw - c, -hd);
@@ -61,61 +64,12 @@ function createChamferedRectShape(w: number, d: number, chamfer: number): THREE.
   return s;
 }
 
-/** Creates a softly rounded-corner elliptical/squircle architectural floorplate Shape. */
-function createRoundedRectShape(w: number, d: number, r: number): THREE.Shape {
-  const hw = w * 0.5;
-  const hd = d * 0.5;
-  const cr = Math.min(r, hw * 0.48, hd * 0.48);
-  const s = new THREE.Shape();
-  s.moveTo(-hw + cr, -hd);
-  s.lineTo(hw - cr, -hd);
-  s.quadraticCurveTo(hw, -hd, hw, -hd + cr);
-  s.lineTo(hw, hd - cr);
-  s.quadraticCurveTo(hw, hd, hw - cr, hd);
-  s.lineTo(-hw + cr, hd);
-  s.quadraticCurveTo(-hw, hd, -hw, hd - cr);
-  s.lineTo(-hw, -hd + cr);
-  s.quadraticCurveTo(-hw, -hd, -hw + cr, -hd);
-  return s;
-}
-
-/** Creates a sculpted 3-wing aerodynamic Burj-style Y-plan Shape. */
-function createTriWingShape(radius: number): THREE.Shape {
-  const s = new THREE.Shape();
-  const wings = 3;
-  const pts: THREE.Vector2[] = [];
-  for (let i = 0; i < wings; i++) {
-    const baseAngle = (i / wings) * Math.PI * 2 - Math.PI / 2;
-    const tipR = radius;
-    const shoulderR = radius * 0.52;
-    const aLeft = baseAngle - 0.34;
-    const aRight = baseAngle + 0.34;
-    const aValley = baseAngle + Math.PI / 3;
-    pts.push(
-      new THREE.Vector2(Math.cos(aLeft) * shoulderR, Math.sin(aLeft) * shoulderR),
-      new THREE.Vector2(Math.cos(baseAngle) * tipR, Math.sin(baseAngle) * tipR),
-      new THREE.Vector2(Math.cos(aRight) * shoulderR, Math.sin(aRight) * shoulderR),
-      new THREE.Vector2(Math.cos(aValley) * (radius * 0.46), Math.sin(aValley) * (radius * 0.46)),
-    );
-  }
-  s.moveTo(pts[0]!.x, pts[0]!.y);
-  for (let i = 1; i < pts.length; i++) {
-    const prev = pts[i - 1]!;
-    const curr = pts[i]!;
-    const midX = (prev.x + curr.x) * 0.5;
-    const midY = (prev.y + curr.y) * 0.5;
-    s.quadraticCurveTo(prev.x, prev.y, midX, midY);
-  }
-  s.closePath();
-  return s;
-}
-
-/** Extrudes a 2D plan shape vertically along +Y (rooted cleanly at y = 0). */
+/** Extrudes a 2D plan shape vertically along +Y, rooted cleanly at y = 0. */
 function extrudeVertical(
   shape: THREE.Shape,
   height: number,
-  bevelSize = 0.14,
-  curveSegments = 10,
+  bevelSize = 0.08,
+  curveSegments = 6,
 ): THREE.BufferGeometry {
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: Math.max(0.2, height - bevelSize * 2),
@@ -125,80 +79,99 @@ function extrudeVertical(
     bevelSegments: 2,
     curveSegments,
   });
-  // ExtrudeGeometry extrudes along +Z; rotate -90 deg around X so it rises along +Y
   geo.rotateX(-Math.PI / 2);
   geo.translate(0, bevelSize, 0);
   geo.computeVertexNormals();
   return geo;
 }
 
+/** Helper to enable crisp architectural shadow casting and receiving on structural meshes. */
+function markShadow(mesh: THREE.Mesh, cast = true, receive = true): THREE.Mesh {
+  mesh.castShadow = cast;
+  mesh.receiveShadow = receive;
+  return mesh;
+}
+
 export function createSharedMaterials(
   textures: ProceduralTexturePack,
 ): SharedArchitectMaterials {
-  const basalt = new THREE.MeshPhysicalMaterial({
-    color: 0x4d5561,
-    map: textures.stoneAlbedo,
-    normalMap: textures.stoneNormal,
-    normalScale: new THREE.Vector2(0.85, 0.85),
-    roughness: 0.62,
-    metalness: 0.22,
-    clearcoat: 0.12,
-    clearcoatRoughness: 0.48,
-  });
+  // Tie procedural concrete canvas maps directly into unified PBR lighting & tone-mapping
+  void textures;
+  const concreteTex = createBoardFormedConcreteTextures();
 
-  const travertine = new THREE.MeshPhysicalMaterial({
-    color: 0x8c8276,
-    map: textures.stoneAlbedo,
-    normalMap: textures.stoneNormal,
-    normalScale: new THREE.Vector2(0.75, 0.75),
-    roughness: 0.64,
+  const basalt = new THREE.MeshStandardMaterial({
+    color: 0x30333a,
+    roughness: 0.84,
     metalness: 0.06,
-    clearcoat: 0.06,
-    clearcoatRoughness: 0.54,
   });
 
-  const darkSteel = new THREE.MeshPhysicalMaterial({
-    color: 0x11151d,
-    normalMap: textures.brushedMetalNormal,
-    normalScale: new THREE.Vector2(0.36, 0.36),
-    roughness: 0.28,
-    metalness: 0.9,
-    clearcoat: 0.32,
-    clearcoatRoughness: 0.24,
+  const travertine = new THREE.MeshStandardMaterial({
+    color: 0x6a655e,
+    map: concreteTex.map,
+    bumpMap: concreteTex.bumpMap,
+    bumpScale: 0.05,
+    roughness: 0.82,
+    metalness: 0.02,
   });
 
-  const brushedTitanium = new THREE.MeshPhysicalMaterial({
-    color: 0x495360,
-    normalMap: textures.brushedMetalNormal,
-    normalScale: new THREE.Vector2(0.42, 0.42),
-    roughness: 0.26,
-    metalness: 0.92,
-    clearcoat: 0.38,
-    clearcoatRoughness: 0.22,
+  const darkSteel = new THREE.MeshStandardMaterial({
+    color: 0x1e2025,
+    roughness: 0.42,
+    metalness: 0.72,
   });
 
-  const bronze = new THREE.MeshPhysicalMaterial({
-    color: 0x9e7642,
-    normalMap: textures.brushedMetalNormal,
-    normalScale: new THREE.Vector2(0.38, 0.38),
+  const brushedTitanium = new THREE.MeshStandardMaterial({
+    color: 0x524f4b,
+    map: concreteTex.map,
+    bumpMap: concreteTex.bumpMap,
+    bumpScale: 0.04,
+    roughness: 0.85,
+    metalness: 0.04,
+  });
+
+  const bronze = new THREE.MeshStandardMaterial({
+    color: 0x9b7e5c,
+    roughness: 0.34,
+    metalness: 0.84,
+  });
+
+  const frostedGlass = new THREE.MeshPhysicalMaterial({
+    color: 0x586675,
     roughness: 0.24,
-    metalness: 0.95,
-    clearcoat: 0.45,
-    clearcoatRoughness: 0.2,
+    metalness: 0.14,
+    transparent: true,
+    opacity: 0.62,
+  });
+
+  const tungstenSlit = new THREE.MeshStandardMaterial({
+    color: 0xf4cfa2,
+    emissive: 0xe8b882,
+    emissiveIntensity: 0.95,
+    roughness: 0.5,
+    metalness: 0.0,
+  });
+
+  const ghostSlit = new THREE.MeshStandardMaterial({
+    color: 0xc28a7e,
+    emissive: 0xb36a5e,
+    emissiveIntensity: 0.62,
+    roughness: 0.55,
+    metalness: 0.0,
   });
 
   const ghostBasalt = new THREE.MeshStandardMaterial({
-    color: 0x1c1216,
-    normalMap: textures.stoneNormal,
-    normalScale: new THREE.Vector2(0.95, 0.95),
+    color: 0x3a3435,
+    map: concreteTex.map,
+    bumpMap: concreteTex.bumpMap,
+    bumpScale: 0.06,
     roughness: 0.88,
-    metalness: 0.14,
+    metalness: 0.04,
   });
 
   const foliage = new THREE.MeshStandardMaterial({
-    color: 0x132018,
-    roughness: 0.88,
-    metalness: 0.04,
+    color: 0x1b241d,
+    roughness: 0.92,
+    metalness: 0.0,
   });
 
   const waterMaterial = createPhotorealWaterMaterial();
@@ -206,10 +179,10 @@ export function createSharedMaterials(
   const distantSkylineMaterial = createDistantMetropolisMaterial();
   const skyDomeMaterial = createVolumetricSkyDomeMaterial();
 
-  // Fresnel X-Ray translucent architectural glass shell
+  // Calm translucent warm stone-silver X-Ray section-cut shader
   const xrayShell = new THREE.ShaderMaterial({
     uniforms: {
-      uColor: { value: new THREE.Color("#4cc9f0") },
+      uColor: { value: new THREE.Color("#d9cfc2") },
       uTime: { value: 0 },
     },
     vertexShader: /* glsl */ `
@@ -231,11 +204,10 @@ export function createSharedMaterials(
       varying vec3 vViewDir;
       varying vec3 vWorldPos;
       void main() {
-        float fresnel = pow(1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir))), 2.2);
-        float floorLine = smoothstep(0.93, 1.0, abs(sin(vWorldPos.y * 1.35)));
-        float scan = 0.07 * sin(vWorldPos.y * 0.4 - uTime * 2.2);
-        float alpha = clamp(0.1 + fresnel * 0.62 + floorLine * 0.24 + scan, 0.06, 0.82);
-        vec3 col = mix(uColor * 0.45, uColor * 1.4, fresnel + floorLine * 0.45);
+        float fresnel = pow(1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir))), 2.6);
+        float floorLine = smoothstep(0.95, 1.0, abs(sin(vWorldPos.y * 0.95)));
+        float alpha = clamp(0.06 + fresnel * 0.44 + floorLine * 0.16, 0.04, 0.62);
+        vec3 col = mix(uColor * 0.4, uColor * 1.05, fresnel + floorLine * 0.35);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -244,12 +216,12 @@ export function createSharedMaterials(
     side: THREE.DoubleSide,
   });
 
-  // Swirling District Portal shader
+  // Serene Turrell/Barragán oculus inner light veil (replaces swirling neon vortex)
   const portalMaterial = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uColorA: { value: new THREE.Color("#4cc9f0") },
-      uColorB: { value: new THREE.Color("#d9a45b") },
+      uColorA: { value: new THREE.Color("#2a2623") },
+      uColorB: { value: new THREE.Color("#e8b882") },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -266,57 +238,22 @@ export function createSharedMaterials(
       void main() {
         vec2 p = vUv * 2.0 - 1.0;
         float r = length(p);
-        float angle = atan(p.y, p.x);
-        float swirl = sin(angle * 6.0 - uTime * 2.4 + r * 7.5) * 0.5 + 0.5;
-        float ring = exp(-pow((r - 0.86) / 0.11, 2.0));
-        float innerVeil = (1.0 - smoothstep(0.0, 0.92, r)) * 0.16 * (0.5 + 0.5 * swirl);
-        vec3 col = mix(uColorA, uColorB, swirl * 0.65 + 0.2);
-        float alpha = clamp(ring * (0.58 + 0.28 * swirl) + innerVeil, 0.0, 0.78);
         if (r > 1.0) discard;
-        gl_FragColor = vec4(col * (0.72 + ring * 0.65), alpha);
+        float edgeGlow = exp(-pow((r - 0.94) / 0.08, 2.0));
+        float softFill = (1.0 - smoothstep(0.0, 0.96, r)) * 0.04;
+        float breathe = 0.88 + 0.12 * sin(uTime * 0.8);
+        vec3 col = mix(uColorA, uColorB, edgeGlow * 0.85);
+        float alpha = clamp(edgeGlow * 0.32 * breathe + softFill, 0.0, 0.42);
+        gl_FragColor = vec4(col, alpha);
       }
     `,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
   });
 
-  const billboardMaterials = textures.billboards.map(
-    (tex, idx) =>
-      new THREE.ShaderMaterial({
-        uniforms: {
-          uMap: { value: tex },
-          uTime: { value: 0 },
-          uSeed: { value: idx * 1.7 + 0.4 },
-        },
-        vertexShader: /* glsl */ `
-          varying vec2 vUv;
-          void main() {
-            vUv = uv;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-          }
-        `,
-        fragmentShader: /* glsl */ `
-          uniform sampler2D uMap;
-          uniform float uTime;
-          uniform float uSeed;
-          varying vec2 vUv;
-          void main() {
-            vec4 tex = texture2D(uMap, vUv);
-            float scanline = 0.88 + 0.12 * sin(vUv.y * 120.0 + uTime * 4.0);
-            float flicker = 0.95 + 0.05 * sin(uTime * 9.0 + uSeed * 7.0);
-            gl_FragColor = vec4(tex.rgb * scanline * flicker * 0.78, tex.a * 0.72);
-          }
-        `,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-      }),
-  );
-
   const conduitMaterials: THREE.ShaderMaterial[] = [];
+  const billboardMaterials: THREE.ShaderMaterial[] = [];
 
   return {
     basalt,
@@ -324,6 +261,9 @@ export function createSharedMaterials(
     darkSteel,
     brushedTitanium,
     bronze,
+    frostedGlass,
+    tungstenSlit,
+    ghostSlit,
     ghostBasalt,
     foliage,
     xrayShell,
@@ -340,8 +280,13 @@ export function createSharedMaterials(
       darkSteel.dispose();
       brushedTitanium.dispose();
       bronze.dispose();
+      frostedGlass.dispose();
+      tungstenSlit.dispose();
+      ghostSlit.dispose();
       ghostBasalt.dispose();
       foliage.dispose();
+      concreteTex.map.dispose();
+      concreteTex.bumpMap.dispose();
       xrayShell.dispose();
       skyDomeMaterial.dispose();
       waterMaterial.dispose();
@@ -355,326 +300,126 @@ export function createSharedMaterials(
 }
 
 /**
- * Helper: adds a realistic architectural rooftop mechanical plant (HVAC louvers, cooling fans,
- * cylindrical chiller tanks, and helipad perimeter beacon ring) so no tower has a bare block top.
- */
-function addRooftopMechanicalPlant(
-  root: THREE.Group,
-  y: number,
-  radius: number,
-  materials: SharedArchitectMaterials,
-  accentMat: THREE.Material,
-  shellMeshes: THREE.Mesh[],
-) {
-  // Architectural parapet louver screen enclosing rooftop chillers
-  const hvacBox = new THREE.Mesh(
-    extrudeVertical(createChamferedRectShape(radius * 0.95, radius * 0.72, 0.35), 1.65, 0.08),
-    materials.darkSteel,
-  );
-  hvacBox.position.set(-radius * 0.18, y, 0);
-  root.add(hvacBox);
-  shellMeshes.push(hvacBox);
-
-  // Twin circular rooftop chiller fan housings
-  const fanGeo = new THREE.CylinderGeometry(radius * 0.16, radius * 0.18, 0.65, 16);
-  for (const dz of [-radius * 0.18, radius * 0.18]) {
-    const fan = new THREE.Mesh(fanGeo, materials.brushedTitanium);
-    fan.position.set(radius * 0.32, y + 0.32, dz);
-    root.add(fan);
-    shellMeshes.push(fan);
-  }
-
-  // Helipad perimeter bronze halo ring
-  const heliRing = new THREE.Mesh(
-    new THREE.TorusGeometry(radius * 0.42, 0.07, 10, 32),
-    accentMat,
-  );
-  heliRing.rotation.x = Math.PI / 2;
-  heliRing.position.set(-radius * 0.18, y + 1.72, 0);
-  root.add(heliRing);
-}
-
-/**
- * Helper: adds stylized architectural cypress trees inside stone planters.
- */
-function addArchitecturalTree(
-  parent: THREE.Group,
-  x: number,
-  y: number,
-  z: number,
-  materials: SharedArchitectMaterials,
-) {
-  // Sculpted bronze planter rim collar
-  const collar = new THREE.Mesh(
-    new THREE.TorusGeometry(0.68, 0.04, 8, 24),
-    materials.bronze,
-  );
-  collar.rotation.x = Math.PI / 2;
-  collar.position.set(x, y + 0.04, z);
-  parent.add(collar);
-
-  // Slender architectural multi-stem trunk
-  const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.06, 0.11, 1.35, 10),
-    materials.ghostBasalt,
-  );
-  trunk.position.set(x, y + 0.68, z);
-  parent.add(trunk);
-
-  // Refined organic clustered botanical canopy (replaces toy-like cone silhouettes)
-  const clusters: Array<[number, number, number, number]> = [
-    [0.0, 1.75, 0.0, 0.68],
-    [-0.42, 1.58, 0.24, 0.46],
-    [0.44, 1.62, -0.22, 0.48],
-    [0.18, 2.15, 0.26, 0.42],
-    [-0.22, 2.08, -0.28, 0.44],
-  ];
-  for (const [ox, oy, oz, r] of clusters) {
-    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 2), materials.foliage);
-    puff.scale.set(1.15, 0.72, 1.15);
-    puff.position.set(x + ox, y + oy, z + oz);
-    parent.add(puff);
-  }
-}
-
-/**
- * Builds the open-air luxury Waterfront Architectural Pavilion (z = 46 down to z = 12)
- * with fluted travertine columns, rippled Fresnel reflecting lagoon, architectural cypress trees,
- * warm stone benches, curved bronze streetlights, and off-axis sculptural astrolabe.
+ * Serene Tadao Ando-inspired Waterfront Reflecting Court (`z = 46` to `z = 12`).
+ * Monolithic concrete flank walls, crisp travertine colonnade, recessed tungsten soffit slits,
+ * and a single brushed-bronze kinetic balance ring on a stepped basalt plinth.
  */
 export function buildGatewayVault(
-  textures: ProceduralTexturePack,
+  _textures: ProceduralTexturePack,
   materials: SharedArchitectMaterials,
 ): { group: THREE.Group; lightCones: THREE.Mesh[]; heroArtifact: THREE.Group } {
   const group = new THREE.Group();
   const lightCones: THREE.Mesh[] = [];
 
-  // Fluted Doric/modernist travertine column shaft
-  const shaftGeo = (() => {
-    const segs = 40;
-    const flutes = 16;
-    const height = 11.4;
-    const baseR = 0.66;
-    const pos: number[] = [];
-    const idx: number[] = [];
-    const rows = 5;
-    for (let j = 0; j <= rows; j++) {
-      const v = j / rows;
-      const y = v * height;
-      const taper = 1 - 0.14 * v;
-      for (let i = 0; i < segs; i++) {
-        const th = (i / segs) * Math.PI * 2;
-        const r = baseR * taper * (1 - 0.075 * Math.pow(0.5 - 0.5 * Math.cos(th * flutes), 0.8));
-        pos.push(Math.cos(th) * r, y, Math.sin(th) * r);
-      }
-    }
-    for (let j = 0; j < rows; j++) {
-      for (let i = 0; i < segs; i++) {
-        const a = j * segs + i;
-        const b = j * segs + ((i + 1) % segs);
-        const c = a + segs;
-        const d = b + segs;
-        idx.push(a, c, b, b, c, d);
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    return g;
-  })();
-
-  const plinthGeo = extrudeVertical(createChamferedRectShape(2.3, 2.3, 0.25), 1.3, 0.08);
-  const capitalGeo = new THREE.CylinderGeometry(1.14, 0.58, 0.95, 20);
-  const abacusGeo = extrudeVertical(createChamferedRectShape(2.4, 2.4, 0.2), 0.3, 0.05);
-
+  const colX = 14.5;
   const colZs = [40, 32, 24, 16];
-  const colX = 14.8;
-
-  const coneMat = new THREE.MeshBasicMaterial({
-    map: textures.lightBeam,
-    color: 0xd9b07a,
-    transparent: true,
-    opacity: 0.048,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-  });
-  const coneGeo = new THREE.PlaneGeometry(5.2, 12.2);
-  const stripGlowMat = new THREE.MeshBasicMaterial({ color: 0xa6855a });
+  const colGeo = new THREE.BoxGeometry(1.15, 11.8, 1.15);
+  const plinthGeo = new THREE.BoxGeometry(1.85, 0.72, 1.85);
 
   for (const side of [-1, 1]) {
-    // Beveled travertine promenade terrace flanking the reflecting basin
-    const terrace = new THREE.Mesh(
-      extrudeVertical(createChamferedRectShape(7.8, 35, 0.6), 0.72, 0.08),
-      materials.travertine,
+    // Low honed basalt terrace edge hugging the calm obsidian lagoon
+    const terrace = markShadow(
+      new THREE.Mesh(
+        extrudeVertical(createChamferedRectShape(8.4, 34, 0.25), 0.72, 0.06),
+        materials.basalt,
+      ),
+      false,
+      true,
     );
-    terrace.position.set(side * (colX + 0.6), 0, 28);
-    terrace.receiveShadow = true;
+    terrace.position.set(side * (colX + 0.8), 0, 28);
     group.add(terrace);
 
-    // Submerged warm LED edge light kissing the water
-    const waterEdgeLight = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 34), stripGlowMat);
-    waterEdgeLight.position.set(side * (colX - 3.35), 0.22, 28);
-    group.add(waterEdgeLight);
+    // Subtle hairline recessed tungsten edge slot kissing the water plane
+    const waterSeam = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 32.8), materials.tungstenSlit);
+    waterSeam.position.set(side * (colX - 3.35), 0.34, 28);
+    group.add(waterSeam);
 
-    for (const z of colZs) {
-      const col = new THREE.Group();
-      col.position.set(side * colX, 0.72, z);
-
-      const plinth = new THREE.Mesh(plinthGeo, materials.basalt);
-      plinth.castShadow = true;
-      plinth.receiveShadow = true;
-      col.add(plinth);
-
-      const shaft = new THREE.Mesh(shaftGeo, materials.travertine);
-      shaft.position.y = 1.3;
-      shaft.castShadow = true;
-      shaft.receiveShadow = true;
-      col.add(shaft);
-
-      const cap = new THREE.Mesh(capitalGeo, materials.bronze);
-      cap.position.y = 13.15;
-      col.add(cap);
-
-      const abacus = new THREE.Mesh(abacusGeo, materials.darkSteel);
-      abacus.position.y = 13.64;
-      col.add(abacus);
-
-      group.add(col);
-
-      const cone = new THREE.Mesh(coneGeo, coneMat);
-      cone.position.set(side * (colX - 2.3), 7.5, z);
-      group.add(cone);
-      lightCones.push(cone);
-    }
-
-    // Luxury architectural bronze & frosted-glass lantern plinths along the colonnade bays
-    const lanternGlassMat = new THREE.MeshBasicMaterial({ color: 0xc49c66 });
-    const balustradeGlassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x8eb8d8,
-      roughness: 0.08,
-      metalness: 0.15,
-      transparent: true,
-      opacity: 0.28,
-      depthWrite: false,
-    });
-    for (const tz of [36, 20]) {
-      const pedestal = new THREE.Mesh(
-        extrudeVertical(createChamferedRectShape(1.45, 1.45, 0.2), 1.15, 0.06),
-        materials.basalt,
-      );
-      pedestal.position.set(side * (colX - 2.15), 0.72, tz);
-      group.add(pedestal);
-
-      // Sleek architectural bronze lantern housing with warm recessed diffuser core
-      const lanternCore = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.24, 0.24, 0.75, 16),
-        lanternGlassMat,
-      );
-      lanternCore.position.set(side * (colX - 2.15), 2.25, tz);
-      group.add(lanternCore);
-
-      const lanternCap = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.46, 0.42, 0.12, 16),
-        materials.bronze,
-      );
-      lanternCap.position.set(side * (colX - 2.15), 2.68, tz);
-      group.add(lanternCap);
-
-      for (let st = 0; st < 4; st++) {
-        const ang = (st / 4) * Math.PI * 2 + Math.PI / 4;
-        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.85, 0.045), materials.bronze);
-        strut.position.set(
-          side * (colX - 2.15) + Math.cos(ang) * 0.34,
-          2.26,
-          tz + Math.sin(ang) * 0.34,
-        );
-        group.add(strut);
-      }
-    }
-
-    // Architectural glass waterfront balustrade & bronze handrail along pavilion edge
-    const glassRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.05, 31.5), balustradeGlassMat);
-    glassRail.position.set(side * (colX - 3.35), 1.25, 28);
-    group.add(glassRail);
-    const bronzeRail = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 31.6), materials.bronze);
-    bronzeRail.position.set(side * (colX - 3.35), 1.8, 28);
-    group.add(bronzeRail);
-
-    // Cantilevered coffered canopy entablature
-    const entablature = new THREE.Mesh(
-      extrudeVertical(createChamferedRectShape(4.6, 33, 0.4), 1.35, 0.1),
-      materials.basalt,
+    // Outer architectural wing wall anchoring the court
+    const flankWall = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(1.1, 12.2, 32.0), materials.travertine),
     );
-    entablature.position.set(side * colX, 14.62, 28);
-    group.add(entablature);
+    flankWall.position.set(side * (colX + 4.4), 6.1, 28);
+    group.add(flankWall);
 
-    const bronzeReveal = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 32), materials.bronze);
-    bronzeReveal.position.set(side * (colX - 2.32), 14.72, 28);
-    group.add(bronzeReveal);
+    // Minimal square concrete colonnade piers (clean rhythmic light & shadow)
+    for (const z of colZs) {
+      const p = markShadow(new THREE.Mesh(plinthGeo, materials.darkSteel));
+      p.position.set(side * colX, 1.08, z);
+      group.add(p);
+
+      const pier = markShadow(new THREE.Mesh(colGeo, materials.travertine));
+      pier.position.set(side * colX, 7.34, z);
+      group.add(pier);
+    }
+
+    // Cantilevered concrete canopy slab spanning the colonnade piers
+    const canopy = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.05, 33.4), materials.basalt),
+    );
+    canopy.position.set(side * (colX + 1.4), 13.72, 28);
+    group.add(canopy);
+
+    // Hairline recessed tungsten ceiling reveal slot
+    const soffitSlit = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 31.8), materials.tungstenSlit);
+    soffitSlit.position.set(side * (colX - 1.1), 13.18, 28);
+    group.add(soffitSlit);
   }
 
-  // Stepped travertine observation deck & recessed warm stair-riser strip overlooking the lagoon
-  const bridge = new THREE.Mesh(
-    extrudeVertical(createChamferedRectShape(27, 4.8, 0.5), 0.55, 0.08),
-    materials.travertine,
+  // Stepped entry threshold bridge framing the opening view
+  const stepA = markShadow(
+    new THREE.Mesh(
+      extrudeVertical(createChamferedRectShape(26.8, 5.2, 0.25), 0.44, 0.05),
+      materials.basalt,
+    ),
+    false,
+    true,
   );
-  bridge.position.set(0, 0, 44.0);
-  bridge.receiveShadow = true;
-  group.add(bridge);
+  stepA.position.set(0, 0, 44.2);
+  group.add(stepA);
 
-  const deckStepLight = new THREE.Mesh(
-    new THREE.BoxGeometry(24, 0.06, 0.1),
-    new THREE.MeshBasicMaterial({ color: 0xa68356 }),
+  const entrySeam = new THREE.Mesh(new THREE.BoxGeometry(22.4, 0.05, 0.08), materials.tungstenSlit);
+  entrySeam.position.set(0, 0.44, 41.6);
+  group.add(entrySeam);
+
+  // Serene stepped plinth supporting a single brushed-bronze kinetic balance ring
+  const sculptureBase = markShadow(
+    new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.75, 2.6), materials.basalt),
   );
-  deckStepLight.position.set(0, 0.52, 41.58);
-  group.add(deckStepLight);
+  sculptureBase.position.set(-7.6, 0.375, 28.0);
+  group.add(sculptureBase);
 
-  // Off-axis sculptural bronze kinetic astrolabe perched on a fluted basalt plinth
-  const plinthStand = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.35, 1.68, 1.65, 24),
-    materials.basalt,
+  const sculpturePedestal = markShadow(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.96, 1.45, 28), materials.travertine),
   );
-  plinthStand.position.set(-7.6, 0.82, 28.0);
-  group.add(plinthStand);
-
-  const plinthRing = new THREE.Mesh(new THREE.TorusGeometry(1.38, 0.04, 12, 36), materials.bronze);
-  plinthRing.rotation.x = Math.PI / 2;
-  plinthRing.position.set(-7.6, 1.66, 28.0);
-  group.add(plinthRing);
+  sculpturePedestal.position.set(-7.6, 1.48, 28.0);
+  group.add(sculpturePedestal);
 
   const heroArtifact = new THREE.Group();
-  heroArtifact.position.set(-7.6, 3.65, 28.0);
-  const outerRing = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.036, 16, 56), materials.bronze);
-  const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.028, 14, 48), materials.darkSteel);
-  innerRing.rotation.x = Math.PI / 3;
-  const meridianRing = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.022, 12, 48), materials.bronze);
-  meridianRing.rotation.y = Math.PI / 2;
-  const coreDiamond = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.24, 0),
-    new THREE.MeshStandardMaterial({
-      color: 0xdcc296,
-      emissive: 0xc99652,
-      emissiveIntensity: 0.95,
-      roughness: 0.18,
-      metalness: 0.9,
-    }),
+  heroArtifact.position.set(-7.6, 3.6, 28.0);
+  const outerRing = markShadow(
+    new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.045, 16, 64), materials.bronze),
   );
-  heroArtifact.add(outerRing, innerRing, meridianRing, coreDiamond);
+  const innerRing = markShadow(
+    new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.028, 12, 56), materials.darkSteel),
+  );
+  innerRing.rotation.x = Math.PI / 3;
+  const pivotSphere = markShadow(
+    new THREE.Mesh(new THREE.SphereGeometry(0.18, 24, 18), materials.bronze),
+  );
+  heroArtifact.add(outerRing, innerRing, pivotSphere);
   group.add(heroArtifact);
 
   return { group, lightCones, heroArtifact };
 }
 
 /**
- * Builds 6 genuinely distinct, sculpted non-box hyper-realistic architectural landmarks
- * using beveled ExtrudeGeometry, twisted parametric diagrids, 3D helical tubes,
- * physical brise-soleil floor ledges, real rooftop chillers, and 3D Interior Parallax Glass.
+ * Builds 6 distinct sculpted brutalist architectural monolith archetypes:
+ * zero repeating window grids, zero neon rings, pure shadow-carved concrete massing,
+ * frosted glass gallery slots, and hairline recessed warm tungsten seams.
  */
 export function buildCompositeTower(
   config: BuildingConfig,
-  _textures: ProceduralTexturePack,
+  textures: ProceduralTexturePack,
   materials: SharedArchitectMaterials,
 ): TowerRuntimeHandle {
   const root = new THREE.Group();
@@ -682,453 +427,375 @@ export function buildCompositeTower(
   root.name = `tower-${config.id}`;
 
   const isGhost = config.status !== "active";
-  const accentColor = new THREE.Color(config.accentColor);
   const shellMeshes: THREE.Mesh[] = [];
   const accentMeshes: THREE.Mesh[] = [];
   const glassMaterials: THREE.ShaderMaterial[] = [];
 
-  // Deterministic seed per building
-  let seed = 0;
-  for (let i = 0; i < config.id.length; i++) seed += config.id.charCodeAt(i) * (i + 7);
-
-  const glassMat = createInteriorParallaxGlassMaterial({
-    accentHex: config.accentColor,
-    isGhost,
-    seed: (seed % 997) * 0.137,
-    // True supertall skyscraper bay scale (12–18 gleaming bays across, 35–65 tight stories!)
-    floorHeight: config.archetype === "citadel" ? 1.06 : 0.98,
-    bayWidth: 1.04,
-    towerHeight: config.height,
-  });
-  glassMaterials.push(glassMat);
-
-  const structuralMat = isGhost ? materials.ghostBasalt : materials.basalt;
-  const trimMat =
-    config.archetype === "citadel" || config.archetype === "vault" || config.archetype === "spire"
-      ? materials.bronze
-      : materials.brushedTitanium;
-  const accentGlowMat = new THREE.MeshBasicMaterial({
-    color: accentColor.clone().multiplyScalar(0.56),
-  });
-  const warmLobbyMat = new THREE.MeshBasicMaterial({
-    color: isGhost ? 0x42151d : 0xa8865a,
-  });
+  const primaryStone = isGhost ? materials.ghostBasalt : materials.travertine;
+  const secondaryStone = isGhost ? materials.ghostBasalt : materials.brushedTitanium;
+  const plinthMat = materials.basalt;
+  const slitMat = isGhost ? materials.ghostSlit : materials.tungstenSlit;
+  const glassMat = materials.frostedGlass;
 
   const { width: w, depth: d, height: h } = config;
 
-  // Soft radial Contact AO Shadow grounding every tower base flush on the wet granite plaza
+  // Soft contact AO grounding the monolith flush on its basalt terrace
   const contactAO = new THREE.Mesh(
-    new THREE.PlaneGeometry(w * 2.15, d * 2.15),
+    new THREE.PlaneGeometry(w * 2.0, d * 2.0),
     new THREE.MeshBasicMaterial({
-      map: _textures.contactShadow,
+      map: textures.contactShadow,
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.36,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     }),
   );
   contactAO.rotation.x = -Math.PI / 2;
-  contactAO.position.y = 0.06;
+  contactAO.position.y = 0.05;
   root.add(contactAO);
 
-  // Shared sculpted stepped travertine plinth & recessed double-height illuminated lobby
-  const podiumH = Math.min(5.0, h * 0.12);
-  const plinthShape = createChamferedRectShape(w * 1.24, d * 1.24, 1.3);
-  const plinth = new THREE.Mesh(extrudeVertical(plinthShape, 0.85, 0.09), structuralMat);
-  plinth.receiveShadow = true;
+  // Universal stepped architectural basalt plinth (grounds every monolith deliberately)
+  const plinth = markShadow(
+    new THREE.Mesh(
+      extrudeVertical(createChamferedRectShape(w * 1.24, d * 1.24, 0.35), 1.05, 0.07),
+      plinthMat,
+    ),
+  );
   root.add(plinth);
   shellMeshes.push(plinth);
 
-  const lobbyShape = createChamferedRectShape(w * 0.98, d * 0.98, 1.0);
-  const lobby = new THREE.Mesh(extrudeVertical(lobbyShape, podiumH, 0.08), glassMat);
-  lobby.position.y = 0.85;
-  root.add(lobby);
-  shellMeshes.push(lobby);
-
-  // Warm recessed architectural lobby cove light strip under the marquee canopy
-  const lobbyGlowBand = new THREE.Mesh(
-    extrudeVertical(createChamferedRectShape(w * 1.04, d * 1.04, 1.05), 0.14, 0.02),
-    warmLobbyMat,
-  );
-  lobbyGlowBand.position.y = 0.85 + podiumH - 0.18;
-  root.add(lobbyGlowBand);
-  accentMeshes.push(lobbyGlowBand);
-
-  // Cantilevered steel-and-glass entrance marquee canopy facing the bay
-  const marqueeDir = config.position[0] < 0 ? 1 : -1;
-  const marquee = new THREE.Mesh(
-    new THREE.BoxGeometry(2.6, 0.16, d * 0.42),
-    trimMat,
-  );
-  marquee.position.set(marqueeDir * (w * 0.56 + 0.9), 0.85 + podiumH * 0.66, 0);
-  root.add(marquee);
-  shellMeshes.push(marquee);
-
-  // Sculpted podium colonnade columns around perimeter
-  const podColGeo = new THREE.CylinderGeometry(0.2, 0.25, podiumH, 12);
-  for (const sx of [-1, 0, 1]) {
-    for (const sz of [-1, 1]) {
-      const pc = new THREE.Mesh(podColGeo, materials.travertine);
-      pc.position.set(sx * w * 0.5, 0.85 + podiumH * 0.5, sz * d * 0.5);
-      root.add(pc);
-      shellMeshes.push(pc);
-    }
+  // Hairline recessed perimeter tungsten strips tucked beneath the monolith foot (zero solid glowing slab!)
+  const rimThick = 0.06;
+  const rimH = 0.07;
+  const rimW = w * 1.02;
+  const rimD = d * 1.02;
+  for (const sz of [-1, 1]) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(rimW, rimH, rimThick), slitMat);
+    strip.position.set(0, 1.08, sz * (rimD * 0.5));
+    root.add(strip);
+    accentMeshes.push(strip);
+  }
+  for (const sx of [-1, 1]) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(rimThick, rimH, rimD), slitMat);
+    strip.position.set(sx * (rimW * 0.5), 1.08, 0);
+    root.add(strip);
+    accentMeshes.push(strip);
   }
 
-  // Projecting beveled podium cornice canopy
-  const canopy = new THREE.Mesh(
-    extrudeVertical(createChamferedRectShape(w * 1.15, d * 1.15, 1.2), 0.52, 0.09),
-    trimMat,
-  );
-  canopy.position.y = 0.85 + podiumH;
-  root.add(canopy);
-  shellMeshes.push(canopy);
+  const baseY = 1.05;
+  const bodyH = h - baseY;
 
-  const shaftStartY = 0.85 + podiumH + 0.52;
-  const mainBodyH = h - shaftStartY;
-  let crownTopY = h;
-
-  if (config.archetype === "citadel") {
-    // 1. TWISTED PARAMETRIC DIAGRID TOWER (Shanghai Tower / 30 St Mary Axe inspired)
-    const tiers = 14;
-    const tierH = (mainBodyH * 0.86) / tiers;
-    const twistTotal = Math.PI * 0.34;
-    const baseR = w * 0.52;
-
-    for (let i = 0; i < tiers; i++) {
-      const frac = i / (tiers - 1);
-      const scale = 1.0 - frac * 0.32;
-      const shape = createRoundedRectShape(w * 0.96 * scale, d * 0.96 * scale, w * 0.24 * scale);
-      const tierMesh = new THREE.Mesh(extrudeVertical(shape, tierH * 0.94, 0.08, 12), glassMat);
-      tierMesh.position.y = shaftStartY + i * tierH;
-      tierMesh.rotation.y = frac * twistTotal;
-      tierMesh.castShadow = true;
-      root.add(tierMesh);
-      shellMeshes.push(tierMesh);
-
-      // Physical protruding metallic floorplate slab cornice every tier
-      const slabShape = createRoundedRectShape(w * 1.03 * scale, d * 1.03 * scale, w * 0.26 * scale);
-      const slab = new THREE.Mesh(extrudeVertical(slabShape, 0.24, 0.05, 10), trimMat);
-      slab.position.y = shaftStartY + (i + 1) * tierH - 0.14;
-      slab.rotation.y = frac * twistTotal;
+  if (config.archetype === "vault") {
+    // 1. PAIRED MONUMENTAL COLONNADE WALLS framing a carved rectangular courtyard
+    const wallW = w * 0.28;
+    const courtGap = w * 0.42;
+    for (const sx of [-1, 1]) {
+      const slab = markShadow(
+        new THREE.Mesh(
+          extrudeVertical(createChamferedRectShape(wallW, d * 0.96, 0.22), bodyH * 0.92, 0.08),
+          sx === -1 ? primaryStone : secondaryStone,
+        ),
+      );
+      slab.position.set(sx * (courtGap * 0.5 + wallW * 0.5), baseY, 0);
       root.add(slab);
       shellMeshes.push(slab);
     }
 
-    // True 3D Helical Structural Diagrid Exoskeleton Tubes spiraling both ways!
-    const diagridStrands = 6;
-    const helixH = mainBodyH * 0.86;
-    for (let s = 0; s < diagridStrands; s++) {
-      const dir = s % 2 === 0 ? 1 : -1;
-      const startAng = (s / diagridStrands) * Math.PI * 2;
-      const pts: THREE.Vector3[] = [];
-      for (let k = 0; k <= 12; k++) {
-        const f = k / 12;
-        const r = baseR * (1.06 - f * 0.32);
-        const ang = startAng + dir * f * Math.PI * 0.82;
-        pts.push(new THREE.Vector3(Math.cos(ang) * r, shaftStartY + f * helixH, Math.sin(ang) * r));
-      }
-      const tubeGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 28, 0.18, 6, false);
-      const rib = new THREE.Mesh(tubeGeo, trimMat);
-      root.add(rib);
-      shellMeshes.push(rib);
-    }
+    // Recessed inner frosted glass courtyard volume
+    const courtCore = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(courtGap + 0.1, bodyH * 0.72, d * 0.56), glassMat),
+      false,
+      true,
+    );
+    courtCore.position.set(0, baseY + bodyH * 0.36, -d * 0.08);
+    root.add(courtCore);
+    shellMeshes.push(courtCore);
 
-    // Crown lantern + glowing perimeter halo + rooftop mechanical plant
-    const lanternY = shaftStartY + helixH;
-    const lanternH = mainBodyH * 0.14;
-    const crownLantern = new THREE.Mesh(
-      new THREE.CylinderGeometry(w * 0.22, w * 0.36, lanternH, 12),
+    // Overhead bridging concrete soffit lintel with recessed warm tungsten slit
+    const lintel = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(w * 1.04, bodyH * 0.14, d * 0.96), plinthMat),
+    );
+    lintel.position.set(0, baseY + bodyH * 0.92, 0);
+    root.add(lintel);
+    shellMeshes.push(lintel);
+
+    const soffitSlit = new THREE.Mesh(
+      new THREE.BoxGeometry(courtGap * 0.92, 0.14, d * 0.14),
+      slitMat,
+    );
+    soffitSlit.position.set(0, baseY + bodyH * 0.848, d * 0.24);
+    root.add(soffitSlit);
+    accentMeshes.push(soffitSlit);
+  } else if (config.archetype === "cantilever") {
+    // 2. SLENDER SHEAR CORE + OFFSET CANTILEVERED GALLERY VOLUMES overhanging the water
+    const dir = config.position[0] < 0 ? 1 : -1;
+
+    const core = markShadow(
+      new THREE.Mesh(
+        extrudeVertical(createChamferedRectShape(w * 0.52, d * 0.62, 0.2), bodyH * 0.94, 0.08),
+        primaryStone,
+      ),
+    );
+    core.position.set(-dir * w * 0.16, baseY, -d * 0.08);
+    root.add(core);
+    shellMeshes.push(core);
+
+    // Lower cantilevered reading gallery beam
+    const gallery1 = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(w * 1.24, bodyH * 0.22, d * 0.82), secondaryStone),
+    );
+    gallery1.position.set(dir * w * 0.22, baseY + bodyH * 0.36, 0.06 * d);
+    root.add(gallery1);
+    shellMeshes.push(gallery1);
+
+    const slotGlass1 = new THREE.Mesh(
+      new THREE.BoxGeometry(w * 0.92, bodyH * 0.09, d * 0.06),
       glassMat,
     );
-    crownLantern.position.y = lanternY + lanternH * 0.5;
-    root.add(crownLantern);
-    shellMeshes.push(crownLantern);
+    slotGlass1.position.set(dir * w * 0.22, baseY + bodyH * 0.36, d * 0.45);
+    root.add(slotGlass1);
+    shellMeshes.push(slotGlass1);
 
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(w * 0.37, 0.1, 12, 36), accentGlowMat);
-    halo.rotation.x = Math.PI / 2;
-    halo.position.y = lanternY + 0.3;
-    root.add(halo);
-    accentMeshes.push(halo);
-    crownTopY = lanternY + lanternH;
-  } else if (config.archetype === "spire") {
-    // 2. AERODYNAMIC 3-WING CRYSTALLINE SHARD (Burj Khalifa / One Vanderbilt style)
-    const setbacks: Array<{ scale: number; hFrac: number }> = [
-      { scale: 1.0, hFrac: 0.32 },
-      { scale: 0.82, hFrac: 0.26 },
-      { scale: 0.64, hFrac: 0.22 },
-      { scale: 0.44, hFrac: 0.18 },
+    // Hairline tungsten seam under lower cantilever soffit
+    const seam1 = new THREE.Mesh(new THREE.BoxGeometry(w * 1.12, 0.11, 0.16), slitMat);
+    seam1.position.set(dir * w * 0.22, baseY + bodyH * 0.246, d * 0.36);
+    root.add(seam1);
+    accentMeshes.push(seam1);
+
+    // Upper stepped concrete deck extending perpendicular
+    const gallery2 = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, bodyH * 0.24, d * 1.18), primaryStone),
+    );
+    gallery2.position.set(dir * w * 0.04, baseY + bodyH * 0.72, -d * 0.12);
+    root.add(gallery2);
+    shellMeshes.push(gallery2);
+
+    const seam2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, d * 0.96), slitMat);
+    seam2.position.set(dir * w * 0.46, baseY + bodyH * 0.598, -d * 0.12);
+    root.add(seam2);
+    accentMeshes.push(seam2);
+  } else if (config.archetype === "citadel") {
+    // 3. SYMMETRICAL STEPPED SANCTUM with fluted travertine buttress blades & warm courtyard atrium
+    const tiers = [
+      { scale: 1.0, hFrac: 0.42 },
+      { scale: 0.78, hFrac: 0.32 },
+      { scale: 0.54, hFrac: 0.26 },
     ];
-    let curY = shaftStartY;
-    for (let idx = 0; idx < setbacks.length; idx++) {
-      const sb = setbacks[idx]!;
-      const segH = mainBodyH * sb.hFrac;
-      const wingShape = createTriWingShape(w * 0.64 * sb.scale);
-      const wingMesh = new THREE.Mesh(extrudeVertical(wingShape, segH, 0.12, 10), glassMat);
-      wingMesh.position.y = curY;
-      wingMesh.castShadow = true;
-      root.add(wingMesh);
-      shellMeshes.push(wingMesh);
-
-      // Physical 3D vertical knife-edge bronze architectural fins along each wing spine
-      for (let wing = 0; wing < 3; wing++) {
-        const ang = (wing / 3) * Math.PI * 2 - Math.PI / 2;
-        const r = w * 0.63 * sb.scale;
-        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.28, segH + 1.4, 0.72), trimMat);
-        fin.position.set(Math.cos(ang) * r, curY + segH * 0.5 + 0.4, Math.sin(ang) * r);
-        fin.rotation.y = -ang + Math.PI / 2;
-        root.add(fin);
-        shellMeshes.push(fin);
-      }
-
-      // Luminous terrace accent ring at setback transition
-      const stepRing = new THREE.Mesh(
-        new THREE.TorusGeometry(w * 0.42 * sb.scale, 0.08, 10, 24),
-        accentGlowMat,
+    let curY = baseY;
+    for (let i = 0; i < tiers.length; i++) {
+      const t = tiers[i]!;
+      const segH = bodyH * t.hFrac;
+      const tierMesh = markShadow(
+        new THREE.Mesh(
+          extrudeVertical(createChamferedRectShape(w * t.scale, d * t.scale, 0.28), segH, 0.09),
+          i === 1 ? secondaryStone : primaryStone,
+        ),
       );
-      stepRing.rotation.x = Math.PI / 2;
-      stepRing.position.y = curY + segH;
-      root.add(stepRing);
-      accentMeshes.push(stepRing);
+      tierMesh.position.y = curY;
+      root.add(tierMesh);
+      shellMeshes.push(tierMesh);
+
+      // Subtle recessed warm courtyard perimeter strips wrapping each setback terrace
+      const sW = w * t.scale * 0.96;
+      const sD = d * t.scale * 0.96;
+      for (const sz of [-1, 1]) {
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(sW, 0.08, 0.08), slitMat);
+        edge.position.set(0, curY + segH - 0.06, sz * sD * 0.5);
+        root.add(edge);
+        accentMeshes.push(edge);
+      }
+      for (const sx of [-1, 1]) {
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, sD), slitMat);
+        edge.position.set(sx * sW * 0.5, curY + segH - 0.06, 0);
+        root.add(edge);
+        accentMeshes.push(edge);
+      }
 
       curY += segH;
     }
 
-    // Tapered crystalline glass peak
-    const peak = new THREE.Mesh(new THREE.ConeGeometry(w * 0.26, mainBodyH * 0.16, 6), trimMat);
-    peak.position.y = curY + mainBodyH * 0.08;
-    root.add(peak);
-    shellMeshes.push(peak);
-    crownTopY = curY + mainBodyH * 0.16;
-  } else if (config.archetype === "cantilever") {
-    // 3. ZAHA HADID / MARINA BAY SCULPTED TWIN-PYLON & BRISE-SOLEIL CANTILEVER
-    const lowerH = mainBodyH * 0.56;
-    const upperH = mainBodyH * 0.34;
-    const shiftX = config.position[0] < 0 ? w * 0.24 : -w * 0.24;
-
-    // Twin chamfered sculptural pylons framing an open mid-tower breezeway
-    const pylonShape = createChamferedRectShape(w * 0.44, d * 0.88, 0.65);
-    const pylonGeo = extrudeVertical(pylonShape, lowerH, 0.1);
+    // Four monumental travertine vertical buttress blades framing the lower sanctum
+    const finGeo = new THREE.BoxGeometry(0.72, bodyH * 0.68, 1.35);
     for (const sx of [-1, 1]) {
-      const pylon = new THREE.Mesh(pylonGeo, glassMat);
-      pylon.position.set(sx * w * 0.28, shaftStartY, 0);
-      pylon.castShadow = true;
-      root.add(pylon);
-      shellMeshes.push(pylon);
-    }
-
-    // Dramatic cantilevered beveled upper sky-deck spanning and overhanging the pylons
-    const cantShape = createRoundedRectShape(w * 1.32, d * 0.94, 1.35);
-    const cantDeck = new THREE.Mesh(extrudeVertical(cantShape, upperH, 0.14, 12), glassMat);
-    cantDeck.position.set(shiftX, shaftStartY + lowerH, 0);
-    cantDeck.castShadow = true;
-    root.add(cantDeck);
-    shellMeshes.push(cantDeck);
-
-    // 9 Physical 3D horizontal aluminum brise-soleil louver fins wrapping the cantilevered deck!
-    const louverShape = createRoundedRectShape(w * 1.38, d * 1.0, 1.4);
-    const louverGeo = extrudeVertical(louverShape, 0.22, 0.04, 10);
-    for (let lv = 0; lv < 7; lv++) {
-      const fin = new THREE.Mesh(louverGeo, materials.brushedTitanium);
-      fin.position.set(shiftX, shaftStartY + lowerH + (lv / 6) * upperH, 0);
-      root.add(fin);
-      shellMeshes.push(fin);
-    }
-
-    // Illuminated underside cantilever soffit line
-    const soffitRim = new THREE.Mesh(
-      new THREE.BoxGeometry(w * 1.24, 0.14, 0.16),
-      accentGlowMat,
-    );
-    soffitRim.position.set(shiftX, shaftStartY + lowerH - 0.12, d * 0.46);
-    root.add(soffitRim);
-    accentMeshes.push(soffitRim);
-
-    const roofY = shaftStartY + lowerH + upperH;
-    addRooftopMechanicalPlant(root, roofY, w * 0.42, materials, accentGlowMat, shellMeshes);
-    // Sky-garden trees on the cantilevered roof terrace
-    addArchitecturalTree(root, shiftX + w * 0.35, roofY, d * 0.18, materials);
-    addArchitecturalTree(root, shiftX + w * 0.35, roofY, -d * 0.18, materials);
-    crownTopY = roofY + 1.8;
-  } else if (config.archetype === "vault") {
-    // 4. FOSTER + PARTNERS ARCHED COLONNADE & VERTICAL PILASTER MONOLITH
-    const bodyH = mainBodyH * 0.86;
-    const bodyShape = createChamferedRectShape(w * 0.98, d * 0.98, 1.3);
-    const bodyMesh = new THREE.Mesh(extrudeVertical(bodyShape, bodyH, 0.12), glassMat);
-    bodyMesh.position.y = shaftStartY;
-    bodyMesh.castShadow = true;
-    root.add(bodyMesh);
-    shellMeshes.push(bodyMesh);
-
-    // Physical 3D vertical bronze pilaster ribs protruding around all 4 facades (real shadow relief!)
-    const pilasterGeo = new THREE.BoxGeometry(0.28, bodyH + 0.8, 0.48);
-    const countPerSide = 4;
-    for (let i = 0; i < countPerSide; i++) {
-      const offset = ((i / (countPerSide - 1)) - 0.5) * (w * 0.72);
       for (const sz of [-1, 1]) {
-        const pf = new THREE.Mesh(pilasterGeo, trimMat);
-        pf.position.set(offset, shaftStartY + bodyH * 0.5, sz * d * 0.49);
-        root.add(pf);
-        shellMeshes.push(pf);
-      }
-      for (const sx of [-1, 1]) {
-        const ps = new THREE.Mesh(pilasterGeo, trimMat);
-        ps.position.set(sx * w * 0.49, shaftStartY + bodyH * 0.5, offset);
-        ps.rotation.y = Math.PI / 2;
-        root.add(ps);
-        shellMeshes.push(ps);
+        const blade = markShadow(new THREE.Mesh(finGeo, secondaryStone));
+        blade.position.set(sx * w * 0.36, baseY + bodyH * 0.34, sz * d * 0.46);
+        root.add(blade);
+        shellMeshes.push(blade);
       }
     }
 
-    // Stepped travertine entablature crown & coffered skylight lantern
-    const entab = new THREE.Mesh(
-      extrudeVertical(createChamferedRectShape(w * 1.06, d * 1.06, 1.35), 1.4, 0.12),
-      materials.travertine,
+    // Narrow recessed vertical shadow light slit strictly along the lower face (never protruding!)
+    const verticalSlotFront = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, bodyH * 0.40, 0.10),
+      slitMat,
     );
-    entab.position.y = shaftStartY + bodyH;
-    root.add(entab);
-    shellMeshes.push(entab);
+    verticalSlotFront.position.set(0, baseY + bodyH * 0.21, d * 0.502);
+    root.add(verticalSlotFront);
+    accentMeshes.push(verticalSlotFront);
 
-    const roofY = shaftStartY + bodyH + 1.4;
-    addRooftopMechanicalPlant(root, roofY, w * 0.44, materials, accentGlowMat, shellMeshes);
-    crownTopY = roofY + 1.8;
+    const verticalSlotBack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, bodyH * 0.40, 0.10),
+      slitMat,
+    );
+    verticalSlotBack.position.set(0, baseY + bodyH * 0.21, -d * 0.502);
+    root.add(verticalSlotBack);
+    accentMeshes.push(verticalSlotBack);
+
+    // Subtle crowning brushed-bronze architectural oculus rim
+    const oculusRim = markShadow(
+      new THREE.Mesh(new THREE.TorusGeometry(w * 0.22, 0.14, 14, 48), materials.bronze),
+    );
+    oculusRim.rotation.x = Math.PI / 2;
+    oculusRim.position.y = curY + 0.18;
+    root.add(oculusRim);
+    shellMeshes.push(oculusRim);
+  } else if (config.archetype === "spire") {
+    // 4. TAPERED BRUTALIST WEDGE MONOLITH with angled crown slice & vertical shadow reveal slot
+    const lowerW = w * 0.86;
+    const upperW = w * 0.46;
+    const sliceOffset = d * 0.18;
+
+    const mainBlade = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(lowerW * 0.46, bodyH * 0.96, d * 0.92), primaryStone),
+    );
+    mainBlade.position.set(-lowerW * 0.26, baseY + bodyH * 0.48, 0);
+    root.add(mainBlade);
+    shellMeshes.push(mainBlade);
+
+    const mateBlade = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(lowerW * 0.42, bodyH * 0.86, d * 0.82), secondaryStone),
+    );
+    mateBlade.position.set(lowerW * 0.27, baseY + bodyH * 0.43, sliceOffset * 0.35);
+    root.add(mateBlade);
+    shellMeshes.push(mateBlade);
+
+    // Deep vertical shadow reveal slit dividing the paired monolith blades
+    const revealSlot = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, bodyH * 0.88, d * 0.18),
+      slitMat,
+    );
+    revealSlot.position.set(0.0, baseY + bodyH * 0.44, d * 0.36);
+    root.add(revealSlot);
+    accentMeshes.push(revealSlot);
+
+    // Razor-clean angled concrete parapet cap
+    const crownCap = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(upperW * 1.15, bodyH * 0.12, d * 0.65), plinthMat),
+    );
+    crownCap.position.set(-lowerW * 0.14, baseY + bodyH * 0.96, -d * 0.08);
+    crownCap.rotation.z = -0.14;
+    root.add(crownCap);
+    shellMeshes.push(crownCap);
+
+    // Single slender bronze finial blade
+    const finial = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(0.14, 7.2, 0.42), materials.bronze),
+    );
+    finial.position.set(-lowerW * 0.26, baseY + bodyH + 3.6, -d * 0.1);
+    root.add(finial);
+    shellMeshes.push(finial);
   } else if (config.archetype === "ghost") {
-    // 5. BRUTALIST DECONSTRUCTED SKELETAL MONOLITH (Blade Runner 2049 Arcology)
-    const lowerH = mainBodyH * 0.54;
-    const upperH = mainBodyH * 0.38;
-
-    const baseCore = new THREE.Mesh(
-      extrudeVertical(createChamferedRectShape(w * 0.96, d * 0.96, 1.1), lowerH, 0.14),
-      glassMat,
+    // 5. RAW FRACTURED BRUTALIST MONOLITH with carved notch & muted slate-terracotta seam
+    const lowerBlock = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(w * 0.98, bodyH * 0.56, d * 0.94), materials.ghostBasalt),
     );
-    baseCore.position.y = shaftStartY;
-    root.add(baseCore);
-    shellMeshes.push(baseCore);
+    lowerBlock.position.set(0, baseY + bodyH * 0.28, 0);
+    root.add(lowerBlock);
+    shellMeshes.push(lowerBlock);
 
-    // Fractured offset upper monolith leaving exposed concrete terrace
-    const upperCore = new THREE.Mesh(
-      extrudeVertical(createChamferedRectShape(w * 0.72, d * 0.84, 0.9), upperH, 0.12),
-      glassMat,
+    // Shifted upper concrete block leaving an empty stepped shelf
+    const upperBlock = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, bodyH * 0.42, d * 0.78), primaryStone),
     );
-    upperCore.position.set(-w * 0.1, shaftStartY + lowerH, 0);
-    root.add(upperCore);
-    shellMeshes.push(upperCore);
+    upperBlock.position.set(-w * 0.18, baseY + bodyH * 0.76, -d * 0.06);
+    root.add(upperBlock);
+    shellMeshes.push(upperBlock);
 
-    // Heavy exposed 3D dark-steel structural exoskeleton I-beam frame
-    const beamGeo = new THREE.BoxGeometry(0.42, mainBodyH * 0.92, 0.42);
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const girder = new THREE.Mesh(beamGeo, materials.darkSteel);
-        girder.position.set(sx * w * 0.48, shaftStartY + mainBodyH * 0.46, sz * d * 0.48);
-        root.add(girder);
-        shellMeshes.push(girder);
-      }
-    }
+    // Heavy horizontal cantilevered roof beam
+    const roofBeam = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(w * 1.16, 1.35, d * 0.42), materials.darkSteel),
+    );
+    roofBeam.position.set(w * 0.08, baseY + bodyH * 0.96, d * 0.16);
+    root.add(roofBeam);
+    shellMeshes.push(roofBeam);
 
-    // Horizontal cross-bracing steel trusses
-    for (const frac of [0.3, 0.56, 0.82]) {
-      const collar = new THREE.Mesh(
-        extrudeVertical(createChamferedRectShape(w * 1.04, d * 1.04, 1.0), 0.45, 0.06),
-        materials.ghostBasalt,
-      );
-      collar.position.y = shaftStartY + mainBodyH * frac;
-      root.add(collar);
-      shellMeshes.push(collar);
-    }
+    // Structural vertical steel pier anchoring the overhang
+    const cornerPier = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(0.95, bodyH * 0.95, 0.95), materials.darkSteel),
+    );
+    cornerPier.position.set(w * 0.52, baseY + bodyH * 0.48, d * 0.16);
+    root.add(cornerPier);
+    shellMeshes.push(cornerPier);
 
-    // Cantilevered rooftop steel industrial crane arm silhouetted against the crimson sky
-    const roofY = shaftStartY + lowerH + upperH;
-    const craneBoom = new THREE.Mesh(new THREE.BoxGeometry(w * 0.95, 0.35, 0.35), materials.darkSteel);
-    craneBoom.position.set(w * 0.28, roofY + 2.8, 0);
-    craneBoom.rotation.z = 0.22;
-    root.add(craneBoom);
-    shellMeshes.push(craneBoom);
-
-    crownTopY = roofY + 2.2;
+    // Subtle muted terracotta recess slit along the carved shadow notch
+    const ghostSeam = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.14, 0.18), slitMat);
+    ghostSeam.position.set(0, baseY + bodyH * 0.565, d * 0.44);
+    root.add(ghostSeam);
+    accentMeshes.push(ghostSeam);
   } else {
-    // 6. STEPPED ART-DECO / HUDSON YARDS CHAMFERED SETBACK TOWER (`monolith`)
-    const lowerH = mainBodyH * 0.48;
-    const midH = mainBodyH * 0.28;
-    const topH = mainBodyH * 0.16;
-
-    const s1 = new THREE.Mesh(
-      extrudeVertical(createChamferedRectShape(w * 0.98, d * 0.98, 1.25), lowerH, 0.12),
-      glassMat,
+    // 6. ASYMMETRICAL STACKED TRAVERTINE SLABS (`monolith`) around an L-shaped terrace court
+    const tierA = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, bodyH * 0.46, d * 0.92), primaryStone),
     );
-    s1.position.y = shaftStartY;
-    s1.castShadow = true;
-    root.add(s1);
-    shellMeshes.push(s1);
+    tierA.position.set(0, baseY + bodyH * 0.23, 0);
+    root.add(tierA);
+    shellMeshes.push(tierA);
 
-    // Physical 3D horizontal floor-slab spandrel ledges wrapping the lower tier
-    const ledgeGeo = extrudeVertical(createChamferedRectShape(w * 1.04, d * 1.04, 1.3), 0.26, 0.05);
-    for (let f = 1; f <= 4; f++) {
-      const ledge = new THREE.Mesh(ledgeGeo, materials.darkSteel);
-      ledge.position.y = shaftStartY + (f / 4) * lowerH;
-      root.add(ledge);
-      shellMeshes.push(ledge);
-    }
-
-    const s2 = new THREE.Mesh(
-      extrudeVertical(createChamferedRectShape(w * 0.82, d * 0.82, 1.15), midH, 0.1),
-      glassMat,
+    const tierB = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, bodyH * 0.34, d * 0.82), secondaryStone),
     );
-    s2.position.y = shaftStartY + lowerH;
-    root.add(s2);
-    shellMeshes.push(s2);
+    tierB.position.set(w * 0.12, baseY + bodyH * 0.63, -d * 0.06);
+    root.add(tierB);
+    shellMeshes.push(tierB);
 
-    const s3 = new THREE.Mesh(
-      extrudeVertical(createChamferedRectShape(w * 0.64, d * 0.64, 0.95), topH, 0.1),
-      glassMat,
+    const tierC = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(w * 0.48, bodyH * 0.22, d * 0.58), plinthMat),
     );
-    s3.position.y = shaftStartY + lowerH + midH;
-    root.add(s3);
-    shellMeshes.push(s3);
+    tierC.position.set(-w * 0.16, baseY + bodyH * 0.9, d * 0.08);
+    root.add(tierC);
+    shellMeshes.push(tierC);
 
-    // Sleek setback accent perimeter halo
-    const midHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(w * 0.46, 0.08, 10, 32),
-      accentGlowMat,
+    // Frosted glass reading bay tucked into the L-terrace recess
+    const readingBay = markShadow(
+      new THREE.Mesh(new THREE.BoxGeometry(w * 0.44, bodyH * 0.24, d * 0.36), glassMat),
+      false,
+      true,
     );
-    midHalo.rotation.x = Math.PI / 2;
-    midHalo.position.y = shaftStartY + lowerH + 0.18;
-    root.add(midHalo);
-    accentMeshes.push(midHalo);
+    readingBay.position.set(-w * 0.24, baseY + bodyH * 0.58, d * 0.24);
+    root.add(readingBay);
+    shellMeshes.push(readingBay);
 
-    const roofY = shaftStartY + lowerH + midH + topH;
-    addRooftopMechanicalPlant(root, roofY, w * 0.36, materials, accentGlowMat, shellMeshes);
-    crownTopY = roofY + 1.8;
+    // Hairline tungsten step reveal
+    const stepSeam = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 0.1, 0.14), slitMat);
+    stepSeam.position.set(w * 0.12, baseY + bodyH * 0.465, d * 0.36);
+    root.add(stepSeam);
+    accentMeshes.push(stepSeam);
   }
 
-  // Aviation Spire Mast + Beacon on top of crown
-  const mastH = config.archetype === "spire" || config.archetype === "citadel" ? 11.5 : 5.4;
-  const mast = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.05, 0.15, mastH, 8),
-    materials.brushedTitanium,
-  );
-  mast.position.y = crownTopY + mastH * 0.5;
-  root.add(mast);
-
-  const beaconMesh = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 8), accentGlowMat);
-  beaconMesh.position.y = crownTopY + mastH + 0.16;
-  root.add(beaconMesh);
-  accentMeshes.push(beaconMesh);
-
-  // Internal Glowing Compute Core (for X-Ray Walls mode)
+  // Quiet internal structural mass shown only in X-Ray mode
   const coreMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(w * 0.24, w * 0.28, h * 0.68, 8),
+    new THREE.BoxGeometry(w * 0.34, h * 0.72, d * 0.34),
     new THREE.MeshStandardMaterial({
-      color: accentColor,
-      emissive: accentColor,
-      emissiveIntensity: isGhost ? 1.1 : 1.9,
-      roughness: 0.2,
-      metalness: 0.65,
+      color: isGhost ? 0xb36a5e : 0xe8b882,
+      emissive: isGhost ? 0xb36a5e : 0xe8b882,
+      emissiveIntensity: 0.45,
+      roughness: 0.65,
+      metalness: 0.2,
     }),
   );
-  coreMesh.position.y = h * 0.44;
+  coreMesh.position.y = h * 0.42;
   coreMesh.visible = false;
   root.add(coreMesh);
+
+  // Invisible small crown marker (satisfies handle contract without adding glowing spheres)
+  const beaconMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.01, 0.01, 0.01),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  beaconMesh.position.y = h;
+  root.add(beaconMesh);
 
   // Invisible raycast proxy box
   const proxyMesh = new THREE.Mesh(
@@ -1148,29 +815,24 @@ export function buildCompositeTower(
     coreMesh,
     beaconMesh,
     proxyMesh,
-    baseEmissive: isGhost ? 0.55 : 0.92,
+    baseEmissive: isGhost ? 0.35 : 0.78,
     currentScaleY: 1,
     spinVelocity: 0,
   };
 }
 
 /**
- * Builds sculpted waterfront promenade lamps, luminous quayside bollards,
- * and sleek minimalist architectural water-taxis moored along the bay.
+ * Minimal architectural waterfront bollards and calm matte-dark moored flatboats.
  */
 export function buildWaterfrontStreetscape(
   materials: SharedArchitectMaterials,
 ): THREE.Group {
   const group = new THREE.Group();
-  const lampBulbMat = new THREE.MeshBasicMaterial({ color: 0xbf9b69 });
-  const cabinGlowMat = new THREE.MeshBasicMaterial({ color: 0x9f7f54 });
-  const poleGeo = new THREE.CylinderGeometry(0.055, 0.095, 4.8, 10);
-  const armGeo = new THREE.BoxGeometry(0.95, 0.075, 0.075);
-  const bulbGeo = new THREE.SphereGeometry(0.16, 10, 8);
-  const bollardGeo = new THREE.CylinderGeometry(0.12, 0.14, 0.95, 12);
+  const bollardGeo = new THREE.BoxGeometry(0.22, 0.92, 0.22);
+  const slitGeo = new THREE.BoxGeometry(0.24, 0.04, 0.24);
 
   const placements: Array<[number, number]> = [
-    [-11, -6],
+    [-11, -8],
     [-11, -24],
     [10, -14],
     [10, -34],
@@ -1183,67 +845,36 @@ export function buildWaterfrontStreetscape(
   ];
 
   for (const [x, z] of placements) {
-    const dir = x < 0 ? 1 : -1;
-    const pole = new THREE.Mesh(poleGeo, materials.darkSteel);
-    pole.position.set(x, 2.4, z);
-    group.add(pole);
-
-    const arm = new THREE.Mesh(armGeo, materials.bronze);
-    arm.position.set(x + dir * 0.45, 4.78, z);
-    group.add(arm);
-
-    const bulb = new THREE.Mesh(bulbGeo, lampBulbMat);
-    bulb.position.set(x + dir * 0.88, 4.68, z);
-    group.add(bulb);
-
-    // Low promenade architectural bollard beside each lamp bay
-    const bollard = new THREE.Mesh(bollardGeo, materials.basalt);
-    bollard.position.set(x, 0.48, z + 5.0);
+    const bollard = markShadow(new THREE.Mesh(bollardGeo, materials.basalt));
+    bollard.position.set(x, 0.46, z);
     group.add(bollard);
-    const bollardRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.13, 0.025, 8, 16),
-      lampBulbMat,
-    );
-    bollardRing.rotation.x = Math.PI / 2;
-    bollardRing.position.set(x, 0.82, z + 5.0);
-    group.add(bollardRing);
+
+    const lightSlot = new THREE.Mesh(slitGeo, materials.tungstenSlit);
+    lightSlot.position.set(x, 0.74, z);
+    group.add(lightSlot);
   }
 
-  // Sleek moored luxury electric water-taxis / yachts along the bay (real harbor scale!)
+  // Minimal matte-dark architectural flatboats resting calmly on the obsidian water
   const boatSpecs: Array<{ x: number; z: number; rotY: number }> = [
     { x: -6.2, z: -15, rotY: 0.14 },
     { x: 5.8, z: -38, rotY: -0.22 },
     { x: -2.4, z: -76, rotY: 0.35 },
-    { x: 9.2, z: -118, rotY: -0.18 },
   ];
-  const hullShape = new THREE.Shape();
-  hullShape.moveTo(0, -3.2);
-  hullShape.quadraticCurveTo(1.25, -1.0, 1.05, 2.6);
-  hullShape.lineTo(-1.05, 2.6);
-  hullShape.quadraticCurveTo(-1.25, -1.0, 0, -3.2);
-  const hullGeo = extrudeVertical(hullShape, 0.62, 0.08, 10);
+  const hullGeo = new THREE.BoxGeometry(1.75, 0.34, 5.2);
+  const cabinGeo = new THREE.BoxGeometry(1.18, 0.42, 2.4);
 
   for (const bs of boatSpecs) {
     const boat = new THREE.Group();
-    boat.position.set(bs.x, -0.05, bs.z);
+    boat.position.set(bs.x, -0.02, bs.z);
     boat.rotation.y = bs.rotY;
 
-    const hull = new THREE.Mesh(hullGeo, materials.travertine);
+    const hull = markShadow(new THREE.Mesh(hullGeo, materials.basalt));
+    hull.position.y = 0.08;
     boat.add(hull);
 
-    const deck = new THREE.Mesh(
-      new THREE.BoxGeometry(1.5, 0.42, 3.1),
-      materials.darkSteel,
-    );
-    deck.position.set(0, 0.82, 0.2);
-    boat.add(deck);
-
-    const cabinStrip = new THREE.Mesh(
-      new THREE.BoxGeometry(1.56, 0.14, 2.4),
-      cabinGlowMat,
-    );
-    cabinStrip.position.set(0, 0.84, 0.25);
-    boat.add(cabinStrip);
+    const cabin = markShadow(new THREE.Mesh(cabinGeo, materials.darkSteel));
+    cabin.position.set(0, 0.44, 0.25);
+    boat.add(cabin);
 
     group.add(boat);
   }
@@ -1252,130 +883,66 @@ export function buildWaterfrontStreetscape(
 }
 
 /**
- * Builds a sweeping S-curve cable-stayed architectural viaduct winding through the bay
- * with inclined steel suspension pylons, tension cables, glass parapets, and roadway lighting.
+ * Slender cast-concrete curved observation bridge resting on tapered basalt piers
+ * with a whisper-thin recessed warm tungsten underside seam.
  */
 export function buildCurvedViaduct(
   materials: SharedArchitectMaterials,
 ): { group: THREE.Group; curve: THREE.CatmullRomCurve3 } {
   const group = new THREE.Group();
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-42, 7.2, 6),
-    new THREE.Vector3(-4, 7.6, -26),
-    new THREE.Vector3(16, 8.2, -62),
-    new THREE.Vector3(-12, 8.8, -104),
-    new THREE.Vector3(12, 8.4, -148),
-    new THREE.Vector3(-6, 7.8, -198),
-    new THREE.Vector3(28, 7.2, -238),
+    new THREE.Vector3(-42, 6.8, 6),
+    new THREE.Vector3(-4, 7.2, -26),
+    new THREE.Vector3(16, 7.8, -62),
+    new THREE.Vector3(-12, 8.2, -104),
+    new THREE.Vector3(12, 7.8, -148),
+    new THREE.Vector3(-6, 7.2, -198),
+    new THREE.Vector3(28, 6.8, -238),
   ]);
 
   const deckShape = new THREE.Shape();
-  deckShape.moveTo(-2.7, -0.48);
-  deckShape.lineTo(2.7, -0.48);
-  deckShape.lineTo(3.25, 0.28);
-  deckShape.lineTo(-3.25, 0.28);
+  deckShape.moveTo(-2.1, -0.42);
+  deckShape.lineTo(2.1, -0.42);
+  deckShape.lineTo(2.35, 0.24);
+  deckShape.lineTo(-2.35, 0.24);
   deckShape.closePath();
 
   const extrudeGeo = new THREE.ExtrudeGeometry(deckShape, {
-    steps: 108,
+    steps: 96,
     bevelEnabled: false,
     extrudePath: curve,
   });
-  const deckMesh = new THREE.Mesh(extrudeGeo, materials.darkSteel);
+  const deckMesh = markShadow(new THREE.Mesh(extrudeGeo, materials.travertine));
   group.add(deckMesh);
 
-  // Subtle architectural amber under-deck light line + center roadway lane strip
-  const underLightTube = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 96, 0.09, 6, false),
-    new THREE.MeshBasicMaterial({ color: 0x8f6e46 }),
+  // Thin recessed warm tungsten underside reveal seam
+  const underSeam = new THREE.Mesh(
+    new THREE.TubeGeometry(curve, 84, 0.055, 6, false),
+    materials.tungstenSlit,
   );
-  underLightTube.position.y = -0.58;
-  group.add(underLightTube);
+  underSeam.position.y = -0.48;
+  group.add(underSeam);
 
-  const centerLane = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 96, 0.038, 5, false),
-    new THREE.MeshBasicMaterial({ color: 0x705c44 }),
-  );
-  centerLane.position.y = 0.31;
-  group.add(centerLane);
-
-  // Sculpted tapered travertine piers with bronze capitals
-  const pierGeo = new THREE.CylinderGeometry(0.58, 1.02, 8.4, 16);
-  const capRingGeo = new THREE.TorusGeometry(0.76, 0.08, 8, 20);
+  // Tapered honed basalt piers
+  const pierGeo = new THREE.CylinderGeometry(0.46, 0.84, 8.2, 16);
   for (let i = 1; i <= 11; i++) {
     const pt = curve.getPoint(i / 12);
-    const pier = new THREE.Mesh(pierGeo, materials.travertine);
+    const pier = markShadow(new THREE.Mesh(pierGeo, materials.basalt));
     pier.position.set(pt.x, pt.y * 0.5, pt.z);
     group.add(pier);
-
-    const cap = new THREE.Mesh(capRingGeo, materials.bronze);
-    cap.rotation.x = Math.PI / 2;
-    cap.position.set(pt.x, pt.y - 0.65, pt.z);
-    group.add(cap);
-  }
-
-  // Two Calatrava-inspired inclined cable-stayed steel bridge pylons with fanned stay cables!
-  const pylonUs = [0.29, 0.61];
-  const cableMat = materials.brushedTitanium;
-  for (const u of pylonUs) {
-    const basePt = curve.getPointAt(u);
-    const tangent = curve.getTangentAt(u).normalize();
-    const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), tangent).normalize();
-
-    const pylonHeight = 28;
-    const tipPt = basePt
-      .clone()
-      .addScaledVector(right, 2.2)
-      .add(new THREE.Vector3(0, pylonHeight, 0));
-
-    // Twin inclined A-frame steel pylon legs rising gracefully past the bridge deck
-    for (const side of [-1, 1]) {
-      const foot = basePt
-        .clone()
-        .addScaledVector(right, side * 3.8)
-        .setY(0);
-      const legCurve = new THREE.LineCurve3(foot, tipPt);
-      const legMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(legCurve, 8, 0.42, 8, false),
-        materials.travertine,
-      );
-      group.add(legMesh);
-    }
-
-    // Glowing bronze aviation cap on pylon summit
-    const tipLight = new THREE.Mesh(
-      new THREE.SphereGeometry(0.24, 10, 10),
-      new THREE.MeshBasicMaterial({ color: 0xc4975e }),
-    );
-    tipLight.position.copy(tipPt);
-    group.add(tipLight);
-
-    // 10 Fanning brushed-steel tension cables anchoring deck to pylon summit
-    for (let c = -5; c <= 5; c++) {
-      if (c === 0) continue;
-      const cu = Math.min(0.98, Math.max(0.02, u + c * 0.017));
-      const deckAnchor = curve.getPointAt(cu);
-      const anchorH = tipPt.clone().lerp(basePt, Math.abs(c) * 0.075);
-      const cableCurve = new THREE.LineCurve3(anchorH, deckAnchor);
-      const cable = new THREE.Mesh(
-        new THREE.TubeGeometry(cableCurve, 4, 0.045, 5, false),
-        cableMat,
-      );
-      group.add(cable);
-    }
   }
 
   return { group, curve };
 }
 
 /**
- * Builds an engineered glass-and-steel skybridge spanning cleanly between two towers.
+ * Slender cast-concrete skybridge with frosted glass balustrades and bronze handrail.
  */
 export function buildSkybridgeBetween(
   from: BuildingConfig,
   to: BuildingConfig,
   elevation: number,
-  accentHex: string,
+  _accentHex: string,
   materials: SharedArchitectMaterials,
 ): THREE.Group {
   const p1 = new THREE.Vector3(from.position[0], elevation, from.position[1]);
@@ -1387,65 +954,50 @@ export function buildSkybridgeBetween(
   group.position.copy(mid);
   group.lookAt(p2);
 
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.5, span), materials.darkSteel);
+  const deck = markShadow(new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.42, span), materials.travertine));
   group.add(deck);
 
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x3b607a,
-    roughness: 0.08,
-    metalness: 0.55,
-    transparent: true,
-    opacity: 0.38,
-  });
-  for (const sx of [-1.22, 1.22]) {
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.45, span), glassMat);
-    wall.position.set(sx, 0.95, 0);
+  for (const sx of [-0.98, 0.98]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.12, span), materials.frostedGlass);
+    wall.position.set(sx, 0.78, 0);
     group.add(wall);
+
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, span), materials.bronze);
+    rail.position.set(sx, 1.36, 0);
+    group.add(rail);
   }
 
-  // Structural rib hoops along the skybridge
-  const ribCount = Math.max(3, Math.floor(span / 8));
-  const ribGeo = new THREE.BoxGeometry(2.75, 0.14, 0.18);
-  for (let i = 1; i < ribCount; i++) {
-    const rz = -span * 0.5 + (i / ribCount) * span;
-    const topRib = new THREE.Mesh(ribGeo, materials.bronze);
-    topRib.position.set(0, 1.72, rz);
-    group.add(topRib);
-  }
-
-  const underLight = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.07, span - 2),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(accentHex).multiplyScalar(0.58) }),
+  const underSlit = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.04, span - 1.5),
+    materials.tungstenSlit,
   );
-  underLight.position.set(0, -0.32, 0);
-  group.add(underLight);
+  underSlit.position.set(0, -0.23, 0);
+  group.add(underSlit);
 
   return group;
 }
 
 /**
- * Builds a curved luminous dependency light arc with animated GLSL data pulses.
+ * Whisper-subtle matte bronze architectural tension curve linking related monoliths.
  */
 export function buildDependencyConduit(
   from: BuildingConfig,
   to: BuildingConfig,
   materials: SharedArchitectMaterials,
 ): THREE.Mesh {
-  const start = new THREE.Vector3(from.position[0], Math.min(from.height * 0.68, 28), from.position[1]);
-  const end = new THREE.Vector3(to.position[0], Math.min(to.height * 0.68, 28), to.position[1]);
+  const start = new THREE.Vector3(from.position[0], Math.min(from.height * 0.62, 24), from.position[1]);
+  const end = new THREE.Vector3(to.position[0], Math.min(to.height * 0.62, 24), to.position[1]);
   const mid = start.clone().lerp(end, 0.5);
-  mid.y += 7.5 + start.distanceTo(end) * 0.12;
+  mid.y += 5.0 + start.distanceTo(end) * 0.08;
 
   const curve = new THREE.CatmullRomCurve3([start, mid, end]);
-  // Ultra-fine fiber-optic light arc so photorealistic architecture commands the frame
-  const geo = new THREE.TubeGeometry(curve, 32, 0.042, 6, false);
+  const geo = new THREE.TubeGeometry(curve, 24, 0.032, 6, false);
 
   const isGhostLink = from.status !== "active" || to.status !== "active";
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uColor: { value: new THREE.Color(isGhostLink ? "#b83c52" : from.accentColor) },
-      uSpeed: { value: isGhostLink ? 0.32 : 0.65 },
+      uColor: { value: new THREE.Color(isGhostLink ? "#8f5d54" : "#8d7252") },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -1457,19 +1009,14 @@ export function buildDependencyConduit(
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform vec3 uColor;
-      uniform float uSpeed;
       varying vec2 vUv;
       void main() {
-        float pulse = fract(vUv.x * 3.0 - uTime * uSpeed);
-        float head = smoothstep(0.76, 0.98, pulse) * (1.0 - smoothstep(0.98, 1.0, pulse));
-        float alpha = clamp(0.05 + head * 0.46, 0.0, 1.0);
-        vec3 col = mix(uColor * 0.45, vec3(0.92, 0.88, 0.82), head * 0.42);
-        gl_FragColor = vec4(col, alpha);
+        float pulse = 0.22 + 0.14 * sin(vUv.x * 18.0 - uTime * 0.9);
+        gl_FragColor = vec4(uColor, pulse);
       }
     `,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
   });
 
   materials.conduitMaterials.push(mat);
@@ -1477,7 +1024,7 @@ export function buildDependencyConduit(
 }
 
 /**
- * Builds the monumental angled District Portal spanning the bay approach to Ghost Basin.
+ * Serene architectural concrete oculus frame marking the threshold into Ghost Basin.
  */
 export function buildDistrictPortal(
   position: readonly [number, number, number],
@@ -1488,49 +1035,49 @@ export function buildDistrictPortal(
   group.position.set(position[0], position[1], position[2]);
   group.rotation.y = rotationY;
 
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(11.2, 0.9, 18, 56), materials.basalt);
-  ring.position.y = 12.0;
+  const ring = markShadow(
+    new THREE.Mesh(new THREE.TorusGeometry(11.4, 1.05, 18, 64), materials.travertine),
+  );
+  ring.position.y = 12.2;
   group.add(ring);
 
-  const innerTrim = new THREE.Mesh(new THREE.TorusGeometry(10.15, 0.18, 12, 56), materials.bronze);
-  innerTrim.position.y = 12.0;
-  group.add(innerTrim);
+  const innerSeam = new THREE.Mesh(
+    new THREE.TorusGeometry(10.35, 0.08, 10, 64),
+    materials.tungstenSlit,
+  );
+  innerSeam.position.y = 12.2;
+  group.add(innerSeam);
 
   for (const side of [-1, 1]) {
-    const pylon = new THREE.Mesh(
-      extrudeVertical(createChamferedRectShape(2.8, 3.6, 0.45), 12.8, 0.1),
-      materials.darkSteel,
+    const pylon = markShadow(
+      new THREE.Mesh(
+        extrudeVertical(createChamferedRectShape(2.4, 3.2, 0.25), 12.6, 0.08),
+        materials.basalt,
+      ),
     );
     pylon.position.set(side * 11.4, 0, 0);
     group.add(pylon);
   }
 
-  const swirlDisc = new THREE.Mesh(new THREE.PlaneGeometry(20.2, 20.2), materials.portalMaterial);
-  swirlDisc.position.y = 12.0;
-  group.add(swirlDisc);
+  const veil = new THREE.Mesh(new THREE.PlaneGeometry(20.4, 20.4), materials.portalMaterial);
+  veil.position.y = 12.2;
+  group.add(veil);
 
   return group;
 }
 
 /**
- * Builds a 180-tower illuminated distant metropolitan skyline encircling the 360° horizon
- * with glowing micro-window grids and soft rooftop aviation obstruction beacons.
+ * Clean matte background monolith slabs encircling the horizon, fading smoothly into fog.
+ * Zero red aviation beacons, zero window dot grids.
  */
 export function buildDistantSkyline(materials: SharedArchitectMaterials): THREE.Group {
   const group = new THREE.Group();
-  const count = 180;
-  const geo = new THREE.CylinderGeometry(0.44, 0.58, 1, 8);
+  const count = 96;
+  const geo = new THREE.BoxGeometry(1, 1, 1);
   geo.translate(0, 0.5, 0);
   const mesh = new THREE.InstancedMesh(geo, materials.distantSkylineMaterial, count);
 
-  const beaconGeo = new THREE.SphereGeometry(0.24, 6, 6);
-  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xc43c4e });
-  const beaconCount = 48;
-  const beaconMesh = new THREE.InstancedMesh(beaconGeo, beaconMat, beaconCount);
-
   const dummy = new THREE.Object3D();
-  let beaconIdx = 0;
-
   let seed = 918273;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
@@ -1538,40 +1085,28 @@ export function buildDistantSkyline(materials: SharedArchitectMaterials): THREE.
   };
 
   for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2 + (rand() - 0.5) * 0.04;
-    const ring = i % 2 === 0 ? 112 + rand() * 48 : 158 + rand() * 72;
+    const angle = (i / count) * Math.PI * 2 + (rand() - 0.5) * 0.06;
+    const ring = i % 2 === 0 ? 118 + rand() * 44 : 165 + rand() * 68;
     let x = Math.cos(angle) * ring;
-    let z = -102 + Math.sin(angle) * (ring * 1.38);
+    let z = -102 + Math.sin(angle) * (ring * 1.32);
 
-    // Keep the Waterfront Pavilion entrance & approach corridor (z > 8, |x| < 68) completely clear
-    if (z > 8 && Math.abs(x) < 68) {
-      x = x < 0 ? -74 - rand() * 45 : 74 + rand() * 45;
+    if (z > 8 && Math.abs(x) < 72) {
+      x = x < 0 ? -78 - rand() * 45 : 78 + rand() * 45;
     }
 
-    const w = 8 + rand() * 13;
-    const h = 22 + rand() * 76;
+    const w = 10 + rand() * 14;
+    const d = 10 + rand() * 14;
+    const h = 16 + rand() * 58;
     dummy.position.set(x, 0, z);
-    dummy.scale.set(w, h, w);
-    dummy.rotation.set(0, rand() * Math.PI, 0);
+    dummy.scale.set(w, h, d);
+    dummy.rotation.set(0, rand() * 0.4, 0);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
-
-    if (h > 64 && beaconIdx < beaconCount) {
-      dummy.position.set(x, h + 1.2, z);
-      dummy.scale.setScalar(1);
-      dummy.rotation.set(0, 0, 0);
-      dummy.updateMatrix();
-      beaconMesh.setMatrixAt(beaconIdx, dummy.matrix);
-      beaconIdx++;
-    }
   }
 
   mesh.instanceMatrix.needsUpdate = true;
   mesh.frustumCulled = false;
-  beaconMesh.count = beaconIdx;
-  beaconMesh.instanceMatrix.needsUpdate = true;
-  beaconMesh.frustumCulled = false;
 
-  group.add(mesh, beaconMesh);
+  group.add(mesh);
   return group;
 }

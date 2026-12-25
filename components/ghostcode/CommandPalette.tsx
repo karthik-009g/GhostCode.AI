@@ -28,7 +28,7 @@ export function CommandPalette({
     const buildings: CommandItem[] = GHOSTCODE_CONFIG.buildings.map((b) => ({
       id: `building:${b.id}`,
       title: b.name,
-      subtitle: `${b.code} · ${b.districtName} · Health ${b.healthScore}`,
+      subtitle: `Plate ${b.code} · ${b.districtName}`,
       category: "Building",
       keywords: `${b.id} ${b.code} ${b.districtName} ${b.archetype} ${b.status}`,
     }));
@@ -43,39 +43,39 @@ export function CommandPalette({
 
     const effects: CommandItem[] = [
       {
-        id: "effect:xray",
-        title: "Toggle X-Ray Walls",
-        subtitle: "Reveal internal glowing compute cores through Fresnel glass",
-        category: "Effect",
-        keywords: "xray wireframe interior core fresnel",
-      },
-      {
         id: "effect:day",
-        title: "Switch Day / Night Atmosphere",
-        subtitle: "Transition sky, fog density, and PBR architectural lighting",
+        title: "Switch Day / Dusk Atmosphere",
+        subtitle: "Toggle between warm dusk lighting and gallery concrete daylight",
         category: "Effect",
-        keywords: "day night light atmosphere mood",
+        keywords: "day dusk night light atmosphere mood",
       },
       {
-        id: "effect:pulse",
-        title: "Trigger City Scan Pulse",
-        subtitle: "Emit a diagnostic radar shockwave across every district",
+        id: "effect:xray",
+        title: "Toggle Structural X-Ray",
+        subtitle: "Reveal inner architectural massing through translucent stone shells",
         category: "Effect",
-        keywords: "scan pulse radar wave sweep",
+        keywords: "xray wireframe interior section fresnel",
       },
       {
         id: "effect:rain",
-        title: "Toggle Urban Rain",
-        subtitle: "Enable or pause falling rain streaks over the wet boulevard",
+        title: "Toggle Light Rain",
+        subtitle: "Add subtle falling rain streaks across the district",
         category: "Effect",
-        keywords: "rain weather wet reflections",
+        keywords: "rain weather atmosphere",
       },
       {
-        id: "effect:demo-scan",
-        title: "Open Demo Repo Scan",
-        subtitle: "Launch simulated static graph & dead-code diagnostic trace",
+        id: "effect:pulse",
+        title: "Emit Horizon Pulse",
+        subtitle: "Send a quiet ring across the monolith plinths",
         category: "Effect",
-        keywords: "upload scan demo trace dead code audit",
+        keywords: "scan pulse ring wave",
+      },
+      {
+        id: "effect:brand-studio",
+        title: "Open Brand Studio",
+        subtitle: "Customize wordmark, palette, presets, or upload custom .glb models",
+        category: "Effect",
+        keywords: "customize brand studio rebrand glb upload",
       },
     ];
 
@@ -131,7 +131,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-[#06080d]/84 px-4 pt-20 sm:pt-28"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[#06080d]/85 px-4 pt-20 sm:pt-28"
       role="dialog"
       aria-modal="true"
       aria-label="Search towers, chapters, and effects"
@@ -141,7 +141,7 @@ export function CommandPalette({
       onKeyDown={handleKeyDown}
     >
       <div className="w-full max-w-xl overflow-hidden border border-[#f4efe6]/20 bg-[#0b0f17] text-[#f4efe6] shadow-2xl">
-        <div className="flex items-center border-b border-[#f4efe6]/12 px-4 py-3.5">
+        <div className="flex items-center border-b border-[#f4efe6]/15 px-4 py-3.5">
           <input
             ref={inputRef}
             type="text"
@@ -154,7 +154,7 @@ export function CommandPalette({
           <button
             type="button"
             onClick={onClose}
-            className="ml-3 border border-[#f4efe6]/18 px-2 py-1 font-mono-tabular text-[10px] uppercase tracking-[0.16em] text-[#f4efe6]/60 hover:text-[#f4efe6]"
+            className="ml-3 border border-[#f4efe6]/20 px-2 py-1 font-mono-tabular text-[10px] uppercase tracking-[0.16em] text-[#f4efe6]/60 hover:text-[#f4efe6]"
           >
             Esc
           </button>
@@ -175,12 +175,12 @@ export function CommandPalette({
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => triggerItem(item)}
                     className={`flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors ${
-                      selected ? "bg-[#d9a45b]/16 text-[#f4efe6]" : "text-[#f4efe6]/80"
+                      selected ? "bg-[#d9a45b]/15 text-[#f4efe6]" : "text-[#f4efe6]/80"
                     }`}
                   >
                     <div>
                       <p className="text-sm font-medium">{item.title}</p>
-                      <p className="mt-0.5 font-mono-tabular text-[11px] text-[#f4efe6]/52">
+                      <p className="mt-0.5 font-mono-tabular text-[11px] text-[#f4efe6]/50">
                         {item.subtitle}
                       </p>
                     </div>

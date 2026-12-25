@@ -1,5 +1,107 @@
 import * as THREE from "three";
 
+/**
+ * Generates seamless tactile board-formed concrete diffuse & bump maps
+ * so every monolith uses Three.js's exact PBR lighting, shadows, tone-mapping, and fog.
+ */
+export function createBoardFormedConcreteTextures(): {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const colorCanvas = document.createElement("canvas");
+  colorCanvas.width = size;
+  colorCanvas.height = size;
+  const cctx = colorCanvas.getContext("2d")!;
+
+  const bumpCanvas = document.createElement("canvas");
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bctx = bumpCanvas.getContext("2d")!;
+
+  // Base neutral light gray (tinted accurately by material.color)
+  cctx.fillStyle = "#e4e2df";
+  cctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = "#909090";
+  bctx.fillRect(0, 0, size, size);
+
+  // Subtle horizontal board-formed mineral bands
+  let seed = 4219;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  for (let y = 0; y < size; y += 32) {
+    const shade = 222 + Math.floor((rand() - 0.5) * 14);
+    cctx.fillStyle = `rgb(${shade}, ${shade - 1}, ${shade - 2})`;
+    cctx.fillRect(0, y, size, 32);
+
+    const bShade = 136 + Math.floor((rand() - 0.5) * 18);
+    bctx.fillStyle = `rgb(${bShade}, ${bShade}, ${bShade})`;
+    bctx.fillRect(0, y, size, 32);
+  }
+
+  // Whisper-subtle mineral speckles (low contrast, never noisy)
+  for (let i = 0; i < 1600; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 1 + rand() * 3;
+    const alpha = 0.02 + rand() * 0.03;
+    cctx.fillStyle = rand() > 0.5 ? `rgba(255,255,255,${alpha})` : `rgba(30,28,26,${alpha})`;
+    cctx.fillRect(x, y, r, r);
+  }
+
+  // Architectural formwork panel seams (2x2 panels per tile)
+  cctx.strokeStyle = "rgba(40, 36, 32, 0.24)";
+  cctx.lineWidth = 2;
+  bctx.strokeStyle = "#484848";
+  bctx.lineWidth = 3;
+  for (const pos of [0, 256]) {
+    cctx.beginPath();
+    cctx.moveTo(0, pos);
+    cctx.lineTo(size, pos);
+    cctx.moveTo(pos, 0);
+    cctx.lineTo(pos, size);
+    cctx.stroke();
+
+    bctx.beginPath();
+    bctx.moveTo(0, pos);
+    bctx.lineTo(size, pos);
+    bctx.moveTo(pos, 0);
+    bctx.lineTo(pos, size);
+    bctx.stroke();
+  }
+
+  // Subtle Tadao Ando form-tie cone recesses centered inside each panel quadrant
+  const centers = [64, 192, 320, 448];
+  for (const cy of [128, 384]) {
+    for (const cx of centers) {
+      cctx.fillStyle = "rgba(35, 32, 28, 0.22)";
+      cctx.beginPath();
+      cctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+      cctx.fill();
+
+      bctx.fillStyle = "#3a3a3a";
+      bctx.beginPath();
+      bctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+      bctx.fill();
+    }
+  }
+
+  const map = new THREE.CanvasTexture(colorCanvas);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(1.2, 2.0);
+  map.colorSpace = THREE.SRGBColorSpace;
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(1.2, 2.0);
+
+  return { map, bumpMap };
+}
+
 export interface InteriorGlassUniforms {
   uTime: { value: number };
   uDayMix: { value: number };
@@ -17,13 +119,13 @@ export interface InteriorGlassUniforms {
 }
 
 /**
- * ArchViz-grade 3D Interior Mapping Architectural Curtain-Wall Glass Shader (V2).
- * Features:
- * - True supertall skyscraper glazing scale (12–18 bays across, 35–65 stories)
- * - Per-pane glass pillowing / bowing normal perturbation for photographic reflections
- * - True world-space ray-box 3D interior rooms (ceiling LED coves, partitions, columns, AO)
- * - Architectural Venetian roller shades, double-height mechanical louver refuge floors,
- *   and vertical height-based AO + warm twilight crown wash.
+ * Museum-Grade Architectural Cast Concrete & Travertine Monolith Shader.
+ * Replaces tiled office-window grids with calm matte board-formed concrete:
+ * - Whisper-subtle 3.6m formwork lift-joint seams and form-tie dimples
+ * - Low-frequency mineral tonal variation (zero high-frequency noise)
+ * - Soft directional sunlight + cool slate hemisphere fill + ground/courtyard AO
+ * - Restrained warm tungsten seam bounce along shadow reveals
+ * - Exact exponential atmospheric fog harmony with the sky dome
  */
 export function createInteriorParallaxGlassMaterial(opts: {
   accentHex: string;
@@ -36,15 +138,15 @@ export function createInteriorParallaxGlassMaterial(opts: {
   const uniforms: InteriorGlassUniforms = {
     uTime: { value: 0 },
     uDayMix: { value: 0 },
-    uSkyTop: { value: new THREE.Color("#03060c") },
-    uSkyHorizon: { value: new THREE.Color("#121824") },
-    uFogColor: { value: new THREE.Color("#070b14") },
-    uFogDensity: { value: 0.0048 },
+    uSkyTop: { value: new THREE.Color("#12151a") },
+    uSkyHorizon: { value: new THREE.Color("#202328") },
+    uFogColor: { value: new THREE.Color("#1a1e25") },
+    uFogDensity: { value: 0.0036 },
     uAccentColor: { value: new THREE.Color(opts.accentHex) },
-    uSunDir: { value: new THREE.Vector3(0.32, 0.24, -0.91).normalize() },
-    uEmissiveScale: { value: opts.isGhost ? 0.55 : 0.92 },
+    uSunDir: { value: new THREE.Vector3(0.56, 0.34, 0.75).normalize() },
+    uEmissiveScale: { value: opts.isGhost ? 0.35 : 0.78 },
     uGhostMode: { value: opts.isGhost ? 1.0 : 0.0 },
-    uRoomScale: { value: new THREE.Vector3(opts.bayWidth ?? 1.08, opts.floorHeight ?? 1.02, 2.6) },
+    uRoomScale: { value: new THREE.Vector3(opts.bayWidth ?? 3.6, opts.floorHeight ?? 3.6, 1.0) },
     uSeed: { value: opts.seed },
     uTowerHeight: { value: opts.towerHeight ?? 48.0 },
   };
@@ -79,16 +181,21 @@ export function createInteriorParallaxGlassMaterial(opts: {
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
 
-      float hash31(vec3 p) {
-        p = fract(p * vec3(443.8975, 397.2973, 491.1871));
-        p += dot(p, p.yxz + 19.19);
-        return fract((p.x + p.y) * p.z);
+      float hash21(vec2 p) {
+        p = fract(p * vec2(127.1, 311.7));
+        p += dot(p, p + 34.5);
+        return fract(p.x * p.y);
       }
 
-      float hash21(vec2 p) {
-        p = fract(p * vec2(234.34, 435.345));
-        p += dot(p, p + 34.23);
-        return fract(p.x * p.y);
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
       }
 
       void main() {
@@ -97,177 +204,82 @@ export function createInteriorParallaxGlassMaterial(opts: {
         float dist = length(cameraPosition - vWorldPos);
         float heightFrac = clamp(vWorldPos.y / max(uTowerHeight, 10.0), 0.0, 1.0);
 
-        // Horizontal tangent frame stable across curved, twisted, and chamfered facades
+        // Stable horizontal tangent frame
         vec3 upRef = abs(N.y) > 0.92 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
         vec3 T = normalize(cross(upRef, N));
-        vec3 B = normalize(cross(N, T));
 
-        // Roof / horizontal parapet surfaces: dark architectural gravel/metal membrane + Fresnel sky
-        if (abs(N.y) > 0.72) {
-          vec3 Rroof = reflect(-V, N);
-          float hRef = clamp(Rroof.y, 0.0, 1.0);
-          vec3 roofEnv = mix(uSkyHorizon, uSkyTop, pow(hRef, 0.7));
-          float fresRoof = 0.05 + 0.95 * pow(1.0 - max(dot(N, V), 0.0), 4.0);
-          float roofGrid = smoothstep(0.94, 0.99, max(abs(sin(vWorldPos.x * 2.2)), abs(sin(vWorldPos.z * 2.2))));
-          vec3 roofBase = mix(vec3(0.018, 0.022, 0.030), vec3(0.068, 0.078, 0.095), roofGrid * 0.4 + uDayMix * 0.38);
-          vec3 roofCol = mix(roofBase, roofEnv * 0.52, fresRoof * 0.48);
-          float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
-          gl_FragColor = vec4(mix(roofCol, uFogColor, clamp(fogFactor, 0.0, 1.0)), 1.0);
-          return;
+        // Base architectural concrete & travertine palette (matte, honed, zero glare)
+        vec3 duskConcrete = mix(vec3(0.145, 0.138, 0.128), vec3(0.185, 0.174, 0.160), uSeed - floor(uSeed));
+        vec3 dayConcrete  = mix(vec3(0.76, 0.73, 0.69), vec3(0.84, 0.81, 0.77), uSeed - floor(uSeed));
+        if (uGhostMode > 0.5) {
+          duskConcrete = vec3(0.115, 0.102, 0.100);
+          dayConcrete  = vec3(0.56, 0.53, 0.50);
+        }
+        vec3 albedo = mix(duskConcrete, dayConcrete, uDayMix);
+
+        // Subtle broad mineral variation across cast slabs (no noisy grain)
+        float horizU = dot(vWorldPos, T);
+        vec2 castCoord = abs(N.y) > 0.7 ? vWorldPos.xz : vec2(horizU, vWorldPos.y);
+        float mineral = noise2(castCoord * 0.16 + uSeed * 3.7) * 0.08 - 0.04;
+        float board = noise2(vec2(castCoord.x * 0.05, castCoord.y * 0.65) + uSeed) * 0.04 - 0.02;
+        albedo *= 1.0 + mineral + board;
+
+        // Whisper-subtle 3.6m architectural formwork lift-joint seams on vertical faces
+        float seamMask = 0.0;
+        if (abs(N.y) < 0.72) {
+          float liftY = fract(vWorldPos.y / 3.6);
+          float panelX = fract(horizU / 3.6);
+          float hJoint = 1.0 - smoothstep(0.0, 0.022, min(liftY, 1.0 - liftY));
+          float vJoint = 1.0 - smoothstep(0.0, 0.015, min(panelX, 1.0 - panelX));
+          seamMask = clamp(hJoint * 0.55 + vJoint * 0.30, 0.0, 0.7);
+          albedo *= 1.0 - seamMask * 0.22;
+
+          // Subtle Tadao Ando form-tie cone recess indicators at panel centers
+          float tieDist = length(vec2(panelX - 0.5, liftY - 0.5));
+          float tie = 1.0 - smoothstep(0.018, 0.032, tieDist);
+          albedo *= 1.0 - tie * 0.14;
         }
 
-        // World-space architectural curtain-wall bay & story coordinates
-        float horizCoord = dot(vWorldPos, T) / uRoomScale.x;
-        float vertCoord = vWorldPos.y / uRoomScale.y;
+        // Physical matte Lambertian key light + cool slate hemisphere fill + warm rim grazing
+        vec3 L = normalize(uSunDir);
+        float ndotl = max(dot(N, L), 0.0);
+        float wrapDiff = max((dot(N, L) + 0.18) / 1.18, 0.0);
+        float hemi = 0.5 + 0.5 * N.y;
 
-        vec2 cellId = floor(vec2(horizCoord, vertCoord));
-        vec2 cellUv = fract(vec2(horizCoord, vertCoord));
+        vec3 keyCol = mix(vec3(0.95, 0.81, 0.65), vec3(1.0, 0.96, 0.90), uDayMix);
+        vec3 skyFill = mix(vec3(0.28, 0.36, 0.46), vec3(0.62, 0.70, 0.78), uDayMix);
+        vec3 groundBounce = mix(vec3(0.09, 0.085, 0.08), vec3(0.32, 0.30, 0.28), uDayMix);
 
-        // Mechanical refuge louver floor every 14th story (authentic supertall realism)
-        float isMechFloor = step(0.5, 1.0 - step(0.9, mod(abs(cellId.y) + floor(uSeed * 5.0), 14.0)));
-        // Double-height executive sky-lobby every 22nd story
-        float isSkyLobby = step(0.5, 1.0 - step(0.9, mod(abs(cellId.y) + 6.0, 22.0)));
-
-        // Smooth anti-aliased mullions & architectural spandrel slab bands
-        float spandrelH = mix(0.20, 0.11, isSkyLobby);
-        float spandrelMask = 1.0 - smoothstep(spandrelH - 0.025, spandrelH + 0.015, cellUv.y);
-        float topTransom = smoothstep(0.93, 0.97, cellUv.y);
-        float vertMullion = (1.0 - smoothstep(0.045, 0.075, cellUv.x)) + smoothstep(0.925, 0.955, cellUv.x);
-        float centerSub = 1.0 - smoothstep(0.012, 0.024, abs(cellUv.x - 0.5));
-        float frameMask = clamp(spandrelMask + topTransom + vertMullion + centerSub * 0.65, 0.0, 1.0);
-
-        // Per-pane deterministic noise & subtle architectural glass bowing/pillowing
-        float paneRndA = hash31(vec3(cellId, uSeed + floor(vWorldPos.z * 0.35)));
-        float paneRndB = hash21(cellId + vec2(uSeed * 13.7, 7.1));
-        vec2 paneCenter = cellUv - 0.5;
-        vec3 Npane = normalize(
-          N +
-          T * ((paneRndA - 0.5) * 0.055 + paneCenter.x * 0.032) +
-          B * ((paneRndB - 0.5) * 0.042 + paneCenter.y * 0.028)
+        vec3 diffuse = albedo * (
+          keyCol * (ndotl * 0.95 + wrapDiff * 0.18) * mix(1.08, 0.86, uDayMix) +
+          mix(groundBounce, skyFill, hemi) * mix(0.88, 0.68, uDayMix)
         );
 
-        // View ray in tangent space for true 3D Interior Mapping parallax
-        vec3 rayDirTS = vec3(dot(-V, T), dot(-V, B), dot(-V, N));
-        rayDirTS.z = min(rayDirTS.z, -0.06);
+        // Very soft broad matte sheen (roughness ~0.82 — never glossy plastic)
+        vec3 H = normalize(L + V);
+        float spec = pow(max(dot(N, H), 0.0), 14.0) * 0.045 * ndotl;
+        float fresnelRim = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+        vec3 rimCol = uSkyHorizon * fresnelRim * mix(0.22, 0.08, uDayMix);
 
-        float winY = clamp((cellUv.y - spandrelH) / (0.94 - spandrelH), 0.0, 1.0);
-        vec3 ro = vec3(cellUv.x, winY, 0.0);
-        float roomDepth = 0.92;
+        vec3 col = diffuse + keyCol * spec + rimCol;
 
-        vec3 invDir = 1.0 / (rayDirTS + vec3(1e-4));
-        vec3 tPlane = (step(0.0, rayDirTS) - ro) * invDir;
-        float tBack = (-roomDepth - ro.z) * invDir.z;
-        float tMin = min(min(tPlane.x, tPlane.y), tBack);
-        vec3 hit = ro + rayDirTS * max(tMin, 0.0);
+        // Grounded courtyard & plinth ambient occlusion
+        float groundAO = smoothstep(0.0, 9.5, vWorldPos.y);
+        col *= mix(0.54, 1.0, groundAO);
 
-        // Realistic clustered office occupancy (floors tend to be lit in coherent suites)
-        float suiteId = floor(cellId.x / 3.0);
-        float suiteAct = hash31(vec3(suiteId, cellId.y, uSeed));
-        float floorAct = hash21(vec2(cellId.y, uSeed * 3.1));
-        float occProb = uGhostMode > 0.5
-          ? 0.045
-          : mix(0.06, 0.34, floorAct * 0.58 + suiteAct * 0.42) + isSkyLobby * 0.16;
-        float isLit = step(paneRndA, clamp(occProb, 0.0, 0.64));
+        // Whisper-subtle warm tungsten wash near plinth shadow slot in dusk mode
+        float plinthWarmth = (1.0 - smoothstep(0.0, 7.5, vWorldPos.y)) * (1.0 - uDayMix) * uEmissiveScale;
+        vec3 warmBase = uGhostMode > 0.5 ? vec3(0.70, 0.42, 0.36) : vec3(0.91, 0.72, 0.51);
+        col += warmBase * plinthWarmth * 0.08;
 
-        // Occasional blackout flicker on ghost towers
-        if (uGhostMode > 0.5 && isLit > 0.5) {
-          float flick = sin(uTime * 11.0 + paneRndA * 45.0) * sin(uTime * 3.1 + cellId.y);
-          isLit *= flick > 0.45 ? 0.14 : 1.0;
-        }
+        // Gentle vertical crown atmospheric lift for crisp silhouettes
+        col += uSkyHorizon * pow(heightFrac, 2.0) * mix(0.08, 0.04, uDayMix);
 
-        // Photographic architectural interior kelvin temperatures (restrained tungsten & soft neutral)
-        vec3 warm2700 = vec3(0.95, 0.66, 0.34);
-        vec3 warm3400 = vec3(0.92, 0.78, 0.58);
-        vec3 office4800 = vec3(0.58, 0.72, 0.88);
-        vec3 ghostCol = mix(vec3(0.76, 0.16, 0.24), vec3(0.74, 0.36, 0.16), paneRndB);
-
-        vec3 roomTint = uGhostMode > 0.5
-          ? ghostCol
-          : (suiteAct > 0.80 ? office4800 : (suiteAct > 0.42 ? warm3400 : warm2700));
-        if (isSkyLobby > 0.5 && uGhostMode < 0.5) {
-          roomTint = mix(warm2700, uAccentColor * 0.85, 0.28);
-        }
-
-        // Shade 3D interior room surfaces (ceiling cove strips, back walls, floor bounce, desks, blinds)
-        float hitBack = step(tBack - 0.005, tMin);
-        float hitCeiling = step(0.95, hit.y);
-        float hitFloor = step(hit.y, 0.05);
-
-        float ceilingGrid = smoothstep(0.16, 0.32, abs(fract(hit.x * 2.0) - 0.5)) *
-                            smoothstep(0.06, 0.2, -hit.z) * smoothstep(0.86, 0.68, -hit.z);
-        float cornerAO = smoothstep(0.0, 0.22, hit.x) * smoothstep(1.0, 0.78, hit.x) *
-                         smoothstep(0.0, 0.2, hit.y) * smoothstep(1.0, 0.8, hit.y);
-        float depthFade = exp(hit.z * 1.35);
-
-        // Subtle drawn architectural roller shade on ~42% of windows
-        float blindDrop = step(0.58, paneRndB) * (0.24 + 0.48 * fract(paneRndA * 9.7));
-        float inBlind = step(1.0 - blindDrop, winY) * (1.0 - isSkyLobby);
-
-        vec3 interiorCol = vec3(0.006, 0.009, 0.014);
-        if (isLit > 0.05) {
-          float surfBright = mix(0.36, 0.66, hitBack);
-          surfBright = mix(surfBright, 0.22, hitFloor);
-          surfBright = mix(surfBright, 0.95 + ceilingGrid * 0.45, hitCeiling);
-          // Interior workstation / partition band silhouettes
-          float deskSil = hitBack * step(hit.y, 0.3) * 0.42;
-          float colSil = hitBack * step(abs(hit.x - 0.5), 0.065) * step(0.52, paneRndB) * 0.46;
-          interiorCol = roomTint * max(0.05, surfBright - deskSil - colSil) * (0.38 + 0.62 * cornerAO) * depthFade;
-          interiorCol *= (0.48 + 0.44 * fract(paneRndA * 17.3)) * uEmissiveScale;
-          // Drawn roller blinds diffuse and dim the upper portion softly
-          interiorCol = mix(interiorCol, interiorCol * 0.22 + roomTint * 0.04, inBlind * 0.88);
-        } else {
-          // Deep smoked dark interior depth for realistic high-contrast curtain walls
-          interiorCol = mix(vec3(0.004, 0.007, 0.012), vec3(0.025, 0.036, 0.048), uDayMix) * (0.4 + 0.6 * cornerAO);
-        }
-
-        // Physical Fresnel Sky, Twilight Horizon & Crisp Sun Glint on pillowed glass panes
-        vec3 R = reflect(-V, Npane);
-        float refH = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
-        vec3 skyRef = mix(uSkyHorizon * 0.92, uSkyTop * 1.02, pow(refH, 0.6));
-        // Restrained secondary city bounce reflected in lower panes
-        float cityBounce = smoothstep(0.48, 0.22, refH) * (0.55 + 0.45 * sin(R.x * 16.0 + uSeed));
-        skyRef += mix(uAccentColor, vec3(0.36, 0.56, 0.74), 0.3) * cityBounce * mix(0.18, 0.05, uDayMix);
-        // Tight photographic solar/key specular glint
-        float sunSpec = pow(max(dot(R, uSunDir), 0.0), 112.0);
-        skyRef += vec3(0.98, 0.90, 0.78) * sunSpec * mix(0.95, 1.65, uDayMix);
-
-        vec3 glassTint = mix(vec3(0.010, 0.017, 0.028), vec3(0.058, 0.088, 0.125), uDayMix);
-        float ndotv = max(dot(Npane, V), 0.0);
-        float fresnel = 0.06 + 0.94 * pow(1.0 - ndotv, 4.0);
-
-        float interiorVis = mix(1.08, 0.22, uDayMix);
-        vec3 basePane = interiorCol * interiorVis + glassTint * (1.0 - isLit * 0.62);
-        vec3 glassCol = mix(basePane, skyRef, clamp(fresnel * mix(0.72, 0.9, uDayMix), 0.1, 0.92));
-
-        // Mechanical louver refuge floor overrides glass with crisp dark metallic horizontal vents
-        if (isMechFloor > 0.5) {
-          float louverBlade = 0.5 + 0.5 * sin(cellUv.y * 44.0);
-          vec3 mechBase = mix(vec3(0.016, 0.022, 0.030), vec3(0.068, 0.082, 0.10), uDayMix);
-          glassCol = mechBase * (0.48 + 0.52 * louverBlade) + skyRef * 0.14;
-          // Whisper-subtle architectural cove wash along underside of mechanical deck
-          glassCol += uAccentColor * smoothstep(0.22, 0.0, cellUv.y) * mix(0.10, 0.02, uDayMix);
-        }
-
-        // Dark anodized bronze-charcoal mullions & spandrel PBR lighting
-        float sunDiff = max(dot(N, uSunDir), 0.0);
-        float rimN = pow(1.0 - max(dot(N, V), 0.0), 3.4);
-        vec3 metalBase = mix(vec3(0.026, 0.032, 0.044), vec3(0.12, 0.14, 0.18), uDayMix);
-        vec3 metalLit = metalBase * (0.4 + 0.9 * sunDiff) + skyRef * 0.22 + uAccentColor * rimN * 0.10;
-
-        vec3 finalCol = mix(glassCol, metalLit, frameMask);
-
-        // Deep architectural canyon height ambient occlusion (rich grounded shadows without black crush)
-        float groundAO = smoothstep(0.0, 12.5, vWorldPos.y);
-        finalCol *= mix(0.36, 1.0, groundAO);
-        // Subtle warm architectural base uplight & crown silhouette rim
-        finalCol += uAccentColor * (1.0 - groundAO) * 0.075 * mix(1.0, 0.18, uDayMix);
-        finalCol += uSkyHorizon * pow(heightFrac, 2.2) * 0.09;
-
-        // Match scene exponential atmospheric fog seamlessly
+        // Match scene exponential fog precisely
         float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
-        finalCol = mix(finalCol, uFogColor, clamp(fogFactor, 0.0, 1.0));
+        col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
-        gl_FragColor = vec4(finalCol, 1.0);
+        gl_FragColor = vec4(col, 1.0);
       }
     `,
     side: THREE.FrontSide,
@@ -275,21 +287,21 @@ export function createInteriorParallaxGlassMaterial(opts: {
 }
 
 /**
- * Photoreal 6-Octave Rippled Harbor Water Shader (V2).
- * Deep midnight teal-obsidian absorption, multi-scale wind capillary ripples,
- * crisp Fresnel sky reflection, animated skyscraper reflection columns, and golden glitter path.
+ * Calm Dark Obsidian Reflecting Water Shader.
+ * Slow, understated multi-scale ripple with crisp sky-dome Fresnel reflection.
+ * Zero harsh glitter blobs or striped neon reflection columns.
  */
 export function createPhotorealWaterMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
       uDayMix: { value: 0 },
-      uSkyTop: { value: new THREE.Color("#03060c") },
-      uSkyHorizon: { value: new THREE.Color("#121824") },
-      uFogColor: { value: new THREE.Color("#070b14") },
-      uFogDensity: { value: 0.0048 },
-      uAccentColor: { value: new THREE.Color("#c99652") },
-      uSunDir: { value: new THREE.Vector3(0.28, 0.14, -0.95).normalize() },
+      uSkyTop: { value: new THREE.Color("#12151a") },
+      uSkyHorizon: { value: new THREE.Color("#202328") },
+      uFogColor: { value: new THREE.Color("#1a1e25") },
+      uFogDensity: { value: 0.0036 },
+      uAccentColor: { value: new THREE.Color("#e8b882") },
+      uSunDir: { value: new THREE.Vector3(0.56, 0.24, 0.79).normalize() },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -312,49 +324,45 @@ export function createPhotorealWaterMaterial(): THREE.ShaderMaterial {
 
       float waveHeight(vec2 p, float t) {
         float w = 0.0;
-        // Swell + medium harbor chop + fine capillary wind ripples
-        w += sin(p.x * 0.28 + t * 0.85 + cos(p.y * 0.19)) * 0.42;
-        w += sin(p.y * 0.46 - t * 1.15 + p.x * 0.17) * 0.28;
-        w += sin((p.x * 0.85 - p.y * 0.72) + t * 1.65) * 0.15;
-        w += cos((p.x * 1.65 + p.y * 1.35) - t * 2.15) * 0.085;
-        w += sin((p.x * 3.1 - p.y * 2.6) + t * 2.9) * 0.042;
-        w += cos((p.x * 5.4 + p.y * 4.8) - t * 3.6) * 0.022;
+        w += sin(p.x * 0.22 + t * 0.35 + cos(p.y * 0.16)) * 0.36;
+        w += sin(p.y * 0.38 - t * 0.48 + p.x * 0.14) * 0.22;
+        w += cos((p.x * 0.78 - p.y * 0.64) + t * 0.62) * 0.10;
+        w += sin((p.x * 1.45 + p.y * 1.20) - t * 0.85) * 0.05;
         return w;
       }
 
       void main() {
         vec2 p = vWorldPos.xz;
-        float eps = 0.08;
+        float eps = 0.12;
         float h0 = waveHeight(p, uTime);
         float hx = waveHeight(p + vec2(eps, 0.0), uTime);
         float hz = waveHeight(p + vec2(0.0, eps), uTime);
 
-        vec3 N = normalize(vec3((h0 - hx) * 0.22, 1.0, (h0 - hz) * 0.22));
+        vec3 N = normalize(vec3((h0 - hx) * 0.09, 1.0, (h0 - hz) * 0.09));
         vec3 V = normalize(cameraPosition - vWorldPos);
         float dist = length(cameraPosition - vWorldPos);
 
-        // Deep ink-obsidian harbor water with luminous slate twilight reflections
-        vec3 deepWater = mix(vec3(0.005, 0.010, 0.020), vec3(0.028, 0.068, 0.11), uDayMix);
+        // Obsidian dusk mirror / muted slate gallery basin in daylight
+        vec3 deepWater = mix(vec3(0.018, 0.022, 0.029), vec3(0.22, 0.26, 0.30), uDayMix);
 
-        // Fresnel sky & horizon reflection
         vec3 R = reflect(-V, N);
         float rY = clamp(R.y, 0.0, 1.0);
-        vec3 skyRef = mix(uSkyHorizon * 0.98, uSkyTop * 1.1, pow(rY, 0.54));
+        vec3 skyRef = mix(uSkyHorizon * 0.98, uSkyTop * 0.92, pow(rY, 0.56));
 
-        // Crisp restrained sun/horizon glitter along ripple crests
-        float glitter = pow(max(dot(R, uSunDir), 0.0), 190.0);
-        float softGlint = pow(max(dot(R, uSunDir), 0.0), 38.0) * 0.10;
-        vec3 glitterCol = mix(uAccentColor * 1.25, vec3(0.98, 0.94, 0.86) * 1.5, uDayMix) * (glitter + softGlint);
+        // Subtle Aperture vertical daylight slit reflection along the obsidian canal centerline
+        float slitMask = exp(-pow(vWorldPos.x / 2.2, 2.0)) * smoothstep(-62.0, -48.0, vWorldPos.z) * (1.0 - smoothstep(-28.0, 6.0, vWorldPos.z));
+        vec3 slitRef = mix(vec3(0.95, 0.80, 0.62), vec3(1.0, 0.96, 0.90), uDayMix) * slitMask * (0.28 + 0.14 * sin(p.y * 0.65 - uTime * 0.45));
 
-        // Subtle waterfront tower reflection columns broken by capillary ripples (p.y == world Z)
-        float colWave = pow(0.5 + 0.5 * sin(p.x * 0.34 + h0 * 3.4), 5.0) +
-                        0.55 * pow(0.5 + 0.5 * cos(p.x * 0.58 - h0 * 2.8), 6.0);
-        float bayMask = exp(-abs(p.x) * 0.016) * smoothstep(65.0, -30.0, p.y) * smoothstep(-255.0, -165.0, p.y);
-        vec3 refHue = mix(uAccentColor, vec3(0.38, 0.62, 0.84), 0.36 + 0.3 * sin(p.x * 0.22));
-        vec3 cityReflection = refHue * colWave * bayMask * mix(0.28, 0.05, uDayMix);
+        // Subtle Renewal basin warm horizon sheen around the cantilevered pavilion
+        float basinGlow = exp(-pow(vWorldPos.x / 18.0, 2.0)) * smoothstep(-132.0, -162.0, vWorldPos.z);
+        vec3 basinRef = mix(vec3(0.92, 0.78, 0.60), vec3(0.96, 0.93, 0.88), uDayMix) * basinGlow * 0.09;
 
-        float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 4.0);
-        vec3 col = mix(deepWater, skyRef, clamp(fresnel, 0.08, 0.92)) + glitterCol + cityReflection;
+        // Soft understated grazing sheen from low key light
+        float softSpec = pow(max(dot(R, normalize(uSunDir)), 0.0), 72.0) * 0.22;
+        vec3 specCol = mix(vec3(0.96, 0.81, 0.62), vec3(0.99, 0.96, 0.91), uDayMix) * softSpec;
+
+        float fresnel = 0.08 + 0.92 * pow(1.0 - max(dot(N, V), 0.0), 3.8);
+        vec3 col = mix(deepWater, skyRef, clamp(fresnel * 0.88, 0.14, 0.90)) + slitRef + basinRef + specCol;
 
         float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
         col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
@@ -366,19 +374,18 @@ export function createPhotorealWaterMaterial(): THREE.ShaderMaterial {
 }
 
 /**
- * Wet Architectural Granite & Puddle Specular Plaza Shader.
- * Renders precision-jointed honed granite slabs with realistic rain-damp mirror puddles,
- * crisp mortar reveals, and warm architectural uplight falloff—eliminating flat brown boxes.
+ * Matte Honed Basalt Architectural Terrace Shader.
+ * Clean 3.2m stone slab format joints, calm low-contrast grain, zero noisy puddles.
  */
 export function createWetPlazaMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uDayMix: { value: 0 },
-      uSkyTop: { value: new THREE.Color("#03060c") },
-      uSkyHorizon: { value: new THREE.Color("#121824") },
-      uFogColor: { value: new THREE.Color("#070b14") },
-      uFogDensity: { value: 0.0048 },
-      uAccentColor: { value: new THREE.Color("#c99652") },
+      uSkyTop: { value: new THREE.Color("#12151a") },
+      uSkyHorizon: { value: new THREE.Color("#202328") },
+      uFogColor: { value: new THREE.Color("#1a1e25") },
+      uFogDensity: { value: 0.0036 },
+      uAccentColor: { value: new THREE.Color("#e8b882") },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -406,55 +413,33 @@ export function createWetPlazaMaterial(): THREE.ShaderMaterial {
         return fract(p.x * p.y);
       }
 
-      float noise2(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-          u.y
-        );
-      }
-
       void main() {
         vec3 N = normalize(vWorldNormal);
         vec3 V = normalize(cameraPosition - vWorldPos);
         float dist = length(cameraPosition - vWorldPos);
 
-        // Large architectural granite paving slabs (1.8m x 1.8m) with dark chamfered joints
-        vec2 tileUv = fract(vWorldPos.xz / 1.8);
-        vec2 tileId = floor(vWorldPos.xz / 1.8);
-        float tileVar = hash21(tileId) * 0.16;
+        // Large honed basalt terrace slabs (3.2m x 3.2m)
+        vec2 tileUv = fract(vWorldPos.xz / 3.2);
+        vec2 tileId = floor(vWorldPos.xz / 3.2);
+        float tileVar = (hash21(tileId) - 0.5) * 0.06;
 
-        float joint = (1.0 - smoothstep(0.015, 0.032, tileUv.x)) +
-                      smoothstep(0.968, 0.985, tileUv.x) +
-                      (1.0 - smoothstep(0.015, 0.032, tileUv.y)) +
-                      smoothstep(0.968, 0.985, tileUv.y);
-        joint = clamp(joint, 0.0, 1.0);
+        float jointX = 1.0 - smoothstep(0.0, 0.018, min(tileUv.x, 1.0 - tileUv.x));
+        float jointZ = 1.0 - smoothstep(0.0, 0.018, min(tileUv.y, 1.0 - tileUv.y));
+        float joint = clamp(jointX + jointZ, 0.0, 1.0);
 
-        // Organic damp rain-puddle mask across stone plaza
-        float n1 = noise2(vWorldPos.xz * 0.14);
-        float n2 = noise2(vWorldPos.xz * 0.42 + vec2(7.3, 4.1));
-        float puddle = smoothstep(0.46, 0.72, n1 * 0.65 + n2 * 0.35);
+        vec3 stoneBase = mix(vec3(0.098, 0.102, 0.112), vec3(0.62, 0.59, 0.55), uDayMix);
+        stoneBase *= 1.0 + tileVar;
+        stoneBase = mix(stoneBase, stoneBase * 0.62, joint * 0.65);
 
-        vec3 stoneBase = mix(vec3(0.018, 0.022, 0.028), vec3(0.11, 0.12, 0.14), uDayMix);
-        stoneBase *= (0.86 + tileVar);
-        stoneBase = mix(stoneBase, stoneBase * 0.30, joint);
-
-        // Restrained specular sky & warm horizon reflected in damp stone puddles
+        // Subtle satin Fresnel sky bounce on horizontal stone plane
         vec3 R = reflect(-V, N);
         float rY = clamp(R.y, 0.0, 1.0);
-        vec3 envRef = mix(uSkyHorizon * 0.72, uSkyTop, pow(rY, 0.58));
-        envRef += uAccentColor * smoothstep(0.32, 0.0, rY) * mix(0.09, 0.02, uDayMix);
+        vec3 envRef = mix(uSkyHorizon * 0.85, uSkyTop * 0.85, pow(rY, 0.6));
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.5);
 
-        float fresnel = 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 4.2);
-        float reflStrength = mix(0.14, 0.78, puddle) * fresnel;
-
-        // Vertical quay side-wall granite cladding
         float isTop = smoothstep(0.5, 0.85, N.y);
-        vec3 sideCol = mix(vec3(0.024, 0.026, 0.032), vec3(0.12, 0.115, 0.11), uDayMix) * (0.72 + 0.28 * sin(vWorldPos.x * 1.2));
-        vec3 col = mix(sideCol, mix(stoneBase, envRef, clamp(reflStrength, 0.03, 0.82)), isTop);
+        vec3 sideCol = mix(vec3(0.082, 0.084, 0.092), vec3(0.50, 0.48, 0.45), uDayMix);
+        vec3 col = mix(sideCol, mix(stoneBase, envRef, clamp(fresnel * 0.18, 0.0, 0.18)), isTop);
 
         float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
         col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
@@ -466,14 +451,16 @@ export function createWetPlazaMaterial(): THREE.ShaderMaterial {
 }
 
 /**
- * Volumetric Rayleigh + Procedural FBM Twilight Cloud Strata + Pinpoint Star Sky Dome.
+ * Pure, Noise-Free Vertical Architectural Sky-Dome Gradient.
+ * Exact horizon harmony with scene.fog; zero stars, zero chunky clouds, zero sun orb.
  */
 export function createVolumetricSkyDomeMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
-      uTopColor: { value: new THREE.Color("#03060c") },
-      uHorizonColor: { value: new THREE.Color("#121824") },
-      uAccentColor: { value: new THREE.Color("#c99652") },
+      uTopColor: { value: new THREE.Color("#12151a") },
+      uHorizonColor: { value: new THREE.Color("#202328") },
+      uFogColor: { value: new THREE.Color("#1a1e25") },
+      uAccentColor: { value: new THREE.Color("#e8b882") },
       uDayMix: { value: 0 },
       uTime: { value: 0 },
     },
@@ -487,80 +474,25 @@ export function createVolumetricSkyDomeMaterial(): THREE.ShaderMaterial {
     fragmentShader: /* glsl */ `
       uniform vec3 uTopColor;
       uniform vec3 uHorizonColor;
+      uniform vec3 uFogColor;
       uniform vec3 uAccentColor;
       uniform float uDayMix;
       uniform float uTime;
       varying vec3 vLocalDir;
 
-      float hash21(vec2 p) {
-        p = fract(p * vec2(123.34, 456.21));
-        p += dot(p, p + 45.32);
-        return fract(p.x * p.y);
-      }
-
-      float noise2(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-          u.y
-        );
-      }
-
-      float fbm(vec2 p) {
-        float v = 0.0;
-        float a = 0.52;
-        mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-        for (int i = 0; i < 4; i++) {
-          v += a * noise2(p);
-          p = rot * p * 2.06 + vec2(1.7, 3.2);
-          a *= 0.5;
-        }
-        return v;
-      }
-
       void main() {
         vec3 dir = normalize(vLocalDir);
         float h = clamp(dir.y, 0.0, 1.0);
 
-        // Rayleigh atmospheric scattering dome
-        vec3 col = mix(uHorizonColor, uTopColor, pow(h, 0.52));
+        // Seamless vertical gradient rooted at fog color along the horizon
+        vec3 lowBand = mix(uFogColor, uHorizonColor, smoothstep(0.0, 0.18, h));
+        vec3 col = mix(lowBand, uTopColor, pow(h, 0.58));
 
-        // Restrained directional twilight glow along horizon (zero muddy tan blowout)
-        vec3 sunDir = normalize(vec3(0.28, mix(0.06, 0.26, uDayMix), -0.95));
-        float sunDot = max(dot(dir, sunDir), 0.0);
-        float sunGlow = pow(sunDot, 22.0) * 0.18 + pow(sunDot, 220.0) * 0.36;
-        col += mix(uAccentColor, vec3(0.95, 0.90, 0.82), uDayMix) * sunGlow * (1.0 - smoothstep(0.22, 0.58, h));
-
-        // Procedural moody volumetric twilight cloud strata projected onto high-altitude sky plane
-        if (dir.y > 0.015) {
-          vec2 cloudUv = dir.xz / (dir.y + 0.16) * 0.85 + vec2(uTime * 0.004, -uTime * 0.002);
-          float c1 = fbm(cloudUv * 1.4);
-          float c2 = fbm(cloudUv * 3.1 + vec2(4.2, -1.9));
-          float cloudDensity = smoothstep(0.46, 0.82, c1 * 0.72 + c2 * 0.28);
-          cloudDensity *= smoothstep(0.015, 0.12, dir.y) * smoothstep(0.88, 0.22, dir.y);
-
-          // Restrained twilight edge underlighting on cloud bellies
-          float cloudLit = smoothstep(0.35, 0.78, c2) * pow(sunDot, 2.8);
-          vec3 darkCloud = mix(uTopColor * 0.72 + vec3(0.010, 0.014, 0.022), vec3(0.46, 0.54, 0.64), uDayMix);
-          vec3 litCloud = mix(uHorizonColor * 1.15 + uAccentColor * 0.16, vec3(0.76, 0.78, 0.82), uDayMix);
-          vec3 cloudCol = mix(darkCloud, litCloud, clamp(cloudLit * 1.1 + uDayMix * 0.38, 0.0, 1.0));
-          col = mix(col, cloudCol, cloudDensity * mix(0.62, 0.50, uDayMix));
-
-          // Crisp faint celestial stars only above clear night patches
-          if (uDayMix < 0.7 && h > 0.16) {
-            vec2 starCell = floor(dir.xz / max(0.22, dir.y) * 90.0);
-            vec2 starUv = fract(dir.xz / max(0.22, dir.y) * 90.0) - 0.5;
-            float rnd = hash21(starCell);
-            if (rnd > 0.982) {
-              float d = length(starUv);
-              float star = smoothstep(0.10, 0.0, d) * (0.45 + 0.35 * sin(uTime * 1.6 + rnd * 90.0));
-              col += vec3(0.76, 0.84, 0.94) * star * 0.62 * (1.0 - uDayMix) * (1.0 - cloudDensity * 0.88) * smoothstep(0.16, 0.42, h);
-            }
-          }
-        }
+        // Ultra-subtle low atmospheric warmth band toward key light azimuth
+        vec3 sunAz = normalize(vec3(0.56, 0.06, 0.82));
+        float azDot = max(dot(dir, sunAz), 0.0);
+        float glowBand = pow(azDot, 6.0) * (1.0 - smoothstep(0.0, 0.36, h));
+        col += mix(vec3(0.92, 0.74, 0.54), vec3(0.98, 0.94, 0.88), uDayMix) * glowBand * mix(0.08, 0.07, uDayMix);
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -571,17 +503,17 @@ export function createVolumetricSkyDomeMaterial(): THREE.ShaderMaterial {
 }
 
 /**
- * Illuminated Distant Horizon Metropolis Shader for 180 background high-rises.
- * Gives the distant skyline realistic warm/cool micro-window clusters and atmospheric depth.
+ * Clean Matte Distant Monolith Silhouette Shader.
+ * Zero micro-window twinkle grids; fades gracefully into horizon fog.
  */
 export function createDistantMetropolisMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uDayMix: { value: 0 },
-      uFogColor: { value: new THREE.Color("#070b14") },
-      uFogDensity: { value: 0.0048 },
-      uSkyHorizon: { value: new THREE.Color("#121824") },
-      uAccentColor: { value: new THREE.Color("#c99652") },
+      uFogColor: { value: new THREE.Color("#1a1e25") },
+      uFogDensity: { value: 0.0036 },
+      uSkyHorizon: { value: new THREE.Color("#202328") },
+      uAccentColor: { value: new THREE.Color("#e8b882") },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -607,37 +539,19 @@ export function createDistantMetropolisMaterial(): THREE.ShaderMaterial {
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
 
-      float hash21(vec2 p) {
-        p = fract(p * vec2(234.34, 435.345));
-        p += dot(p, p + 34.23);
-        return fract(p.x * p.y);
-      }
-
       void main() {
         vec3 N = normalize(vWorldNormal);
         float dist = length(cameraPosition - vWorldPos);
 
-        // Deep silhouetted atmospheric monoliths receding into dark horizon fog
-        vec3 baseCol = mix(vec3(0.012, 0.016, 0.026), vec3(0.13, 0.17, 0.22), uDayMix);
-        float rim = max(dot(N, normalize(vec3(0.3, 0.25, -0.9))), 0.0);
-        baseCol += uSkyHorizon * rim * 0.12;
+        vec3 baseCol = mix(vec3(0.095, 0.104, 0.120), vec3(0.64, 0.62, 0.59), uDayMix);
+        float keyFace = max(dot(N, normalize(vec3(0.56, 0.32, 0.75))), 0.0);
+        baseCol *= 0.80 + 0.34 * keyFace;
 
-        // Sparse pinpoint distant micro-windows
-        if (abs(N.y) < 0.5) {
-          float horiz = abs(N.x) > 0.5 ? vWorldPos.z : vWorldPos.x;
-          vec2 cell = floor(vec2(horiz * 1.15, vWorldPos.y * 1.2));
-          vec2 uv = fract(vec2(horiz * 1.15, vWorldPos.y * 1.2));
-          float mask = step(0.26, uv.x) * step(uv.x, 0.74) * step(0.32, uv.y) * step(uv.y, 0.72);
-          float rnd = hash21(cell);
-          float floorLit = hash21(vec2(0.0, cell.y + floor(vWorldPos.x * 0.05)));
-          float lit = step(rnd, mix(0.04, 0.24, floorLit)) * mask;
-          vec3 winCol = rnd > 0.20 ? vec3(0.95, 0.72, 0.42) : vec3(0.46, 0.66, 0.85);
-          baseCol += winCol * lit * mix(0.26, 0.02, uDayMix) * smoothstep(2.0, 14.0, vWorldPos.y);
-        }
+        float heightGrad = smoothstep(0.0, 56.0, vWorldPos.y);
+        baseCol = mix(baseCol * 0.84, baseCol, heightGrad);
 
-        // Exponential aerial fog (smooth atmospheric recession into twilight horizon)
-        float fogFactor = 1.0 - exp(-pow(dist * uFogDensity * 0.92, 2.0));
-        vec3 finalCol = mix(baseCol, uFogColor, clamp(fogFactor, 0.0, 0.96));
+        float fogFactor = 1.0 - exp(-pow(dist * uFogDensity * 0.95, 2.0));
+        vec3 finalCol = mix(baseCol, uFogColor, clamp(fogFactor, 0.0, 0.98));
 
         gl_FragColor = vec4(finalCol, 1.0);
       }
@@ -646,60 +560,51 @@ export function createDistantMetropolisMaterial(): THREE.ShaderMaterial {
 }
 
 /**
- * Generates a rich Architectural Twilight/Horizon HDRI-style Environment Map
- * via PMREMGenerator so brushed bronze, titanium, travertine, and anodized steel
- * reflect luminous golden horizon bands and crisp cool sky fills.
+ * Generates a calm Architectural Gallery/Dusk PMREM Softbox Environment Map.
+ * Broad warm tungsten key panel, cool slate fill panel, matte basalt floor bounce.
+ * Zero cyan neon strips.
  */
 export function createArchitecturalEnvMap(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color("#03050a");
+  envScene.background = new THREE.Color("#181b20");
 
-  // Subtle muted twilight 360° horizon band
+  // Soft 360° horizon band
   const horizonRing = new THREE.Mesh(
-    new THREE.CylinderGeometry(42, 42, 12, 40, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0x2a1d16, side: THREE.BackSide }),
+    new THREE.CylinderGeometry(42, 42, 16, 40, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0x3b3835, side: THREE.BackSide }),
   );
   horizonRing.position.y = 4;
   envScene.add(horizonRing);
 
-  // Restrained warm key strip for razor-clean rim specular highlights on bronze & steel
-  const sunPanel = new THREE.Mesh(
-    new THREE.PlaneGeometry(26, 14),
-    new THREE.MeshBasicMaterial({ color: 0xc8a474, side: THREE.DoubleSide }),
+  // Broad warm tungsten gallery softbox panel
+  const warmPanel = new THREE.Mesh(
+    new THREE.PlaneGeometry(34, 18),
+    new THREE.MeshBasicMaterial({ color: 0xc8ad8c, side: THREE.DoubleSide }),
   );
-  sunPanel.position.set(18, 14, -36);
-  sunPanel.lookAt(0, 0, 0);
-  envScene.add(sunPanel);
+  warmPanel.position.set(22, 16, 28);
+  warmPanel.lookAt(0, 0, 0);
+  envScene.add(warmPanel);
 
-  // Moody slate-blue zenith sky fill panel
+  // Cool slate sky fill panel
   const skyPanel = new THREE.Mesh(
-    new THREE.PlaneGeometry(40, 22),
-    new THREE.MeshBasicMaterial({ color: 0x3b6088, side: THREE.DoubleSide }),
+    new THREE.PlaneGeometry(46, 26),
+    new THREE.MeshBasicMaterial({ color: 0x5a6c82, side: THREE.DoubleSide }),
   );
-  skyPanel.position.set(-24, 28, 22);
+  skyPanel.position.set(-24, 30, -18);
   skyPanel.lookAt(0, 0, 0);
   envScene.add(skyPanel);
 
-  // Thin cool architectural edge bounce strip
-  const accentStrip = new THREE.Mesh(
-    new THREE.PlaneGeometry(26, 3.5),
-    new THREE.MeshBasicMaterial({ color: 0x2d6884, side: THREE.DoubleSide }),
-  );
-  accentStrip.position.set(30, 8, 12);
-  accentStrip.lookAt(0, 0, 0);
-  envScene.add(accentStrip);
-
-  // Deep obsidian ground-bounce fill so undersides remain sculpted without washing out
+  // Matte dark basalt floor bounce
   const groundBounce = new THREE.Mesh(
-    new THREE.PlaneGeometry(46, 46),
-    new THREE.MeshBasicMaterial({ color: 0x0c0a0a, side: THREE.DoubleSide }),
+    new THREE.PlaneGeometry(48, 48),
+    new THREE.MeshBasicMaterial({ color: 0x1a1b1e, side: THREE.DoubleSide }),
   );
   groundBounce.rotation.x = -Math.PI / 2;
   groundBounce.position.y = -18;
   envScene.add(groundBounce);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const target = pmrem.fromScene(envScene, 0.025);
+  const target = pmrem.fromScene(envScene, 0.04);
   pmrem.dispose();
 
   envScene.traverse((obj) => {

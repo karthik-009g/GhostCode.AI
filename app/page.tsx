@@ -1,5 +1,5 @@
-import { GhostCodeExperience } from "@/components/ghostcode/GhostCodeExperience";
+import { GhostCodeApp } from "../src/components/GhostCodeApp";
 
 export default function HomePage() {
-  return <GhostCodeExperience />;
+  return <GhostCodeApp />;
 }

@@ -1,26 +1,16 @@
 import type { Metadata } from "next";
-import { Cormorant_Garamond, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { IBM_Plex_Mono, Space_Grotesk } from "next/font/google";
 import type { ReactNode } from "react";
-
-import { GHOSTCODE_CONFIG } from "@/config/ghostcode.config";
-
 import "./globals.css";
 
-const cormorant = Cormorant_Garamond({
+const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-display",
   display: "swap",
 });
 
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-sans",
-  display: "swap",
-});
-
-const jetbrains = JetBrains_Mono({
+const ibmPlexMono = IBM_Plex_Mono({
   subsets: ["latin"],
   weight: ["400", "500"],
   variable: "--font-mono",
@@ -28,11 +18,13 @@ const jetbrains = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: `${GHOSTCODE_CONFIG.brand.name} — ${GHOSTCODE_CONFIG.brand.edition}`,
-  description: GHOSTCODE_CONFIG.brand.tagline,
+  title: "GhostCode — Architectural Optical Stack",
+  description:
+    "An interactive 3D studio visualization presenting software architecture as a precision-machined five-layer optical stack.",
   openGraph: {
-    title: `${GHOSTCODE_CONFIG.brand.name} — ${GHOSTCODE_CONFIG.brand.edition}`,
-    description: GHOSTCODE_CONFIG.brand.tagline,
+    title: "GhostCode — Architectural Optical Stack",
+    description:
+      "An interactive 3D studio visualization presenting software architecture as a precision-machined five-layer optical stack.",
     type: "website",
   },
 };
@@ -45,12 +37,10 @@ export default function RootLayout({ children }: RootLayoutProps) {
   return (
     <html
       lang="en"
-      className={`${cormorant.variable} ${jakarta.variable} ${jetbrains.variable}`}
+      className={`${spaceGrotesk.variable} ${ibmPlexMono.variable}`}
       suppressHydrationWarning
     >
-      <body className="antialiased selection:bg-amber-300/30 selection:text-stone-50">
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

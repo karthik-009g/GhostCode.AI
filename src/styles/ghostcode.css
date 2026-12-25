@@ -1,0 +1,800 @@
+/* GhostCode — Daylight Architectural Studio (Plain CSS Only) */
+
+:root,
+[data-theme="light"] {
+  --gc-bg: #e8e4dc;
+  --gc-backdrop: #dcd8cf;
+  --gc-fog: #e2e3de;
+  --gc-ink: #141619;
+  --gc-ink-secondary: rgba(20, 22, 25, 0.64);
+  --gc-ink-muted: rgba(20, 22, 25, 0.44);
+  --gc-hairline: rgba(20, 22, 25, 0.16);
+  --gc-surface: rgba(236, 234, 228, 0.94);
+  --gc-surface-solid: #f4f2ee;
+  --gc-fault: #e03e2d;
+  --gc-cobalt: #1f5eff;
+  --gc-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+[data-theme="dark"] {
+  --gc-bg: #11151e;
+  --gc-backdrop: #0b0e14;
+  --gc-fog: #11151e;
+  --gc-ink: #eef2f8;
+  --gc-ink-secondary: rgba(238, 242, 248, 0.72);
+  --gc-ink-muted: rgba(238, 242, 248, 0.46);
+  --gc-hairline: rgba(238, 242, 248, 0.18);
+  --gc-surface: rgba(17, 21, 30, 0.94);
+  --gc-surface-solid: #171c27;
+  --gc-fault: #ff5b4a;
+  --gc-cobalt: #5c91ff;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  background: var(--gc-bg);
+  color: var(--gc-ink);
+  font-family: var(--font-display), "Space Grotesk", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
+}
+
+button,
+input {
+  font-family: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--gc-cobalt);
+  outline-offset: 2px;
+}
+
+/* Scroll & Viewport Shell */
+.gc-root {
+  position: relative;
+  width: 100%;
+  min-height: 100vh;
+  background: var(--gc-bg);
+  color: var(--gc-ink);
+  transition: background-color 320ms var(--gc-ease), color 320ms var(--gc-ease);
+}
+
+.gc-scroll-track {
+  position: relative;
+  width: 100%;
+  pointer-events: none;
+}
+
+.gc-viewport-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--gc-backdrop);
+  overflow: hidden;
+  transition: background-color 320ms var(--gc-ease);
+}
+
+.gc-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: var(--gc-bg);
+  overflow: hidden;
+}
+
+.gc-stage--portrait {
+  height: 100%;
+  width: auto;
+  aspect-ratio: 9 / 16;
+  max-width: 100vw;
+  box-shadow: 0 24px 72px rgba(20, 22, 25, 0.14);
+}
+
+.gc-canvas-mount {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.gc-drop-overlay {
+  position: fixed;
+  inset: 16px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px dashed var(--gc-cobalt);
+  background: var(--gc-surface);
+  pointer-events: none;
+}
+
+.gc-drop-label {
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--gc-cobalt);
+}
+
+/* Loop Seam Soft Studio Veil */
+.gc-loop-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  background: var(--gc-bg);
+  pointer-events: none;
+  transition: opacity 60ms linear;
+}
+
+/* Subtle Optical Breach Sheen during Beat 04 glass pass-through */
+.gc-breach-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 255, 255, 0) 28%,
+    rgba(198, 214, 240, 0.24) 68%,
+    rgba(31, 94, 255, 0.14) 100%
+  );
+  transition: opacity 60ms linear;
+}
+
+/* Shot 06 Daylight Exposure Flood masking vault skylight exit */
+.gc-flood-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    #ffffff 0%,
+    #f2f5f8 62%,
+    #eaeceb 100%
+  );
+  transition: opacity 55ms linear;
+}
+
+/* Top Bar — strictly 60px, single horizontal row */
+.gc-topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  height: 60px;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  pointer-events: none;
+}
+
+.gc-wordmark {
+  font-family: var(--font-display), "Space Grotesk", sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gc-ink);
+  white-space: nowrap;
+  flex-shrink: 0;
+  pointer-events: auto;
+  text-decoration: none;
+  background: transparent;
+  border: 0;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.gc-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  pointer-events: auto;
+  flex-shrink: 0;
+}
+
+.gc-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 4px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: var(--gc-ink);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: color 180ms var(--gc-ease), border-color 180ms var(--gc-ease);
+}
+
+.gc-text-btn:hover {
+  color: var(--gc-cobalt);
+  border-bottom-color: var(--gc-cobalt);
+}
+
+.gc-text-btn--active {
+  color: var(--gc-cobalt);
+  border-bottom-color: var(--gc-cobalt);
+}
+
+.gc-key-hint {
+  color: var(--gc-ink-muted);
+  font-size: 10px;
+}
+
+/* Left Vertical 8-Beat Chapter Rail with continuous hairline fill (Desktop only) */
+.gc-chapter-rail {
+  position: fixed;
+  left: 28px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 25;
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  pointer-events: auto;
+  transition: color 320ms var(--gc-ease);
+}
+
+.gc-rail-progress-track {
+  position: relative;
+  width: 1px;
+  background: var(--gc-hairline);
+  margin: 7px 0;
+  flex-shrink: 0;
+  transition: background-color 320ms var(--gc-ease);
+}
+
+.gc-rail-progress-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--gc-cobalt);
+  transform-origin: top;
+  will-change: transform;
+  transition: background-color 320ms var(--gc-ease);
+}
+
+.gc-rail-ticks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gc-rail-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--gc-ink-muted);
+  transition: color 240ms var(--gc-ease);
+}
+
+.gc-rail-item:hover,
+.gc-rail-item--active {
+  color: var(--gc-ink);
+}
+
+.gc-rail-num {
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+.gc-rail-bar {
+  width: 12px;
+  height: 1px;
+  background: var(--gc-hairline);
+  transition: width 260ms var(--gc-ease), background-color 240ms var(--gc-ease);
+}
+
+.gc-rail-item--active .gc-rail-bar {
+  width: 26px;
+  background: var(--gc-cobalt);
+}
+
+/* Bottom-Left Editorial Story Block — single flex stack, max-width 380px */
+.gc-story {
+  position: fixed;
+  left: 28px;
+  bottom: 30px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 380px;
+  pointer-events: none;
+  transition: opacity 220ms var(--gc-ease);
+}
+
+.gc-story-eyebrow {
+  margin: 0;
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: var(--gc-ink-secondary);
+  transition: color 320ms var(--gc-ease);
+}
+
+.gc-story-headline {
+  margin: 0;
+  font-family: var(--font-display), "Space Grotesk", sans-serif;
+  font-size: clamp(2rem, 4.2vw, 3.8rem);
+  font-weight: 500;
+  line-height: 0.96;
+  letter-spacing: -0.03em;
+  color: var(--gc-ink);
+  text-wrap: balance;
+  transition: color 320ms var(--gc-ease);
+}
+
+.gc-story-body {
+  margin: 0;
+  font-family: var(--font-display), "Space Grotesk", sans-serif;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--gc-ink-secondary);
+  max-width: 34ch;
+  transition: color 320ms var(--gc-ease);
+}
+
+/* Quiet Bottom-Right Scroll Readout & Active Custom GLB Reset */
+.gc-bottom-right {
+  position: fixed;
+  right: 28px;
+  bottom: 30px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.gc-readout-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  pointer-events: auto;
+}
+
+.gc-replay-btn {
+  padding: 2px 0;
+  border: 0;
+  border-bottom: 1px solid var(--gc-cobalt);
+  background: transparent;
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gc-cobalt);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 180ms var(--gc-ease), color 240ms var(--gc-ease);
+}
+
+.gc-replay-btn:hover {
+  opacity: 0.72;
+}
+
+.gc-progress-label {
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: var(--gc-ink-secondary);
+  transition: color 320ms var(--gc-ease);
+}
+
+.gc-layer-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.gc-layer-chip {
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: var(--gc-ink-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 180ms var(--gc-ease), border-color 180ms var(--gc-ease);
+}
+
+.gc-layer-chip:hover {
+  color: var(--gc-ink);
+}
+
+.gc-layer-chip--active {
+  color: var(--gc-cobalt);
+  border-bottom-color: var(--gc-cobalt);
+}
+
+.gc-layer-chip--fault {
+  color: var(--gc-fault);
+}
+
+/* On-Demand Right Technical Spec Drawer (solid surface — zero backdrop-filter over WebGL) */
+.gc-drawer {
+  position: fixed;
+  top: 76px;
+  right: 28px;
+  bottom: 84px;
+  z-index: 40;
+  width: min(340px, calc(100vw - 32px));
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 20px;
+  background: var(--gc-surface-solid);
+  border: 1px solid var(--gc-hairline);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.14);
+  overflow-y: auto;
+  transition: background-color 320ms var(--gc-ease), border-color 320ms var(--gc-ease), color 320ms var(--gc-ease);
+}
+
+.gc-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--gc-hairline);
+}
+
+.gc-drawer-code {
+  margin: 0 0 4px 0;
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: var(--gc-cobalt);
+}
+
+.gc-drawer-code--fault {
+  color: var(--gc-fault);
+}
+
+.gc-drawer-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--gc-ink);
+}
+
+.gc-drawer-role {
+  margin: 6px 0 0 0;
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--gc-ink-secondary);
+}
+
+.gc-drawer-close {
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid var(--gc-hairline);
+  background: transparent;
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 180ms var(--gc-ease), color 180ms var(--gc-ease);
+}
+
+.gc-drawer-close:hover {
+  border-color: var(--gc-ink);
+  color: var(--gc-ink);
+}
+
+.gc-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.gc-drawer-desc {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--gc-ink);
+}
+
+.gc-spec-table {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-top: 1px solid var(--gc-hairline);
+  padding-top: 14px;
+}
+
+.gc-spec-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gc-spec-key {
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gc-ink-muted);
+}
+
+.gc-spec-compare {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gc-spec-before {
+  color: var(--gc-fault);
+}
+
+.gc-spec-arrow {
+  color: var(--gc-ink-muted);
+}
+
+.gc-spec-after {
+  color: var(--gc-cobalt);
+  font-weight: 500;
+}
+
+.gc-drawer-note {
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--gc-hairline);
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--gc-ink-secondary);
+}
+
+.gc-drawer-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--gc-hairline);
+}
+
+/* Status Toast for GLB load feedback */
+.gc-toast {
+  position: fixed;
+  top: 68px;
+  right: 28px;
+  z-index: 45;
+  padding: 8px 12px;
+  background: var(--gc-surface-solid);
+  border: 1px solid var(--gc-hairline);
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--gc-ink);
+}
+
+/* Minimal Bright Studio Preloader */
+.gc-preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--gc-bg);
+  transition: opacity 420ms var(--gc-ease), visibility 420ms var(--gc-ease);
+}
+
+.gc-preloader--hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.gc-preloader-mark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.gc-preloader-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--gc-ink);
+}
+
+.gc-preloader-rule {
+  width: 96px;
+  height: 1px;
+  background: var(--gc-hairline);
+  position: relative;
+  overflow: hidden;
+}
+
+.gc-preloader-rule::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--gc-cobalt);
+  transform-origin: left;
+  animation: gc-load-bar 1.1s var(--gc-ease) infinite;
+}
+
+@keyframes gc-load-bar {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.gc-hidden-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.gc-fallback-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 90;
+  padding: 10px 16px;
+  border: 1px solid var(--gc-hairline);
+  background: var(--gc-surface-solid);
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+}
+
+/* Mobile Responsive Reflow (390×844 zero collisions) */
+@media (max-width: 767px) {
+  .gc-topbar {
+    height: 54px;
+    padding: 0 16px;
+    gap: 12px;
+  }
+
+  .gc-wordmark {
+    font-size: 12px;
+    letter-spacing: 0.14em;
+  }
+
+  .gc-topbar-actions {
+    gap: 12px;
+  }
+
+  .gc-text-btn {
+    min-height: 44px;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+  }
+
+  .gc-key-hint {
+    display: none;
+  }
+
+  .gc-chapter-rail {
+    display: none;
+  }
+
+  .gc-story {
+    left: 16px;
+    right: 16px;
+    bottom: 24px;
+    max-width: none;
+    gap: 6px;
+  }
+
+  .gc-story-headline {
+    font-size: clamp(1.7rem, 8.2vw, 2.35rem);
+  }
+
+  .gc-story-body {
+    font-size: 13.5px;
+    max-width: 30ch;
+  }
+
+  .gc-bottom-right {
+    display: none;
+  }
+
+  .gc-drawer {
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+    max-height: 62vh;
+    padding: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gc-root,
+  .gc-viewport-backdrop,
+  .gc-story,
+  .gc-story-eyebrow,
+  .gc-story-headline,
+  .gc-story-body,
+  .gc-rail-bar,
+  .gc-preloader,
+  .gc-loop-veil,
+  .gc-breach-veil {
+    transition-duration: 1ms;
+  }
+  .gc-preloader-rule::after {
+    animation: none;
+    transform: translateX(0);
+  }
+}

@@ -13,13 +13,11 @@ import { GhostAmbientAudio } from "@/lib/ghostcode/ambientAudio";
 import {
   clamp,
   getActiveChapter,
-  getActiveInterstitial,
 } from "@/lib/ghostcode/engineMath";
 
 import { ArchitectureDossier } from "./ArchitectureDossier";
 import { BrandStudioDrawer } from "./BrandStudioDrawer";
 import { CommandPalette } from "./CommandPalette";
-import { ControlDock } from "./ControlDock";
 import { CustomCursor } from "./CustomCursor";
 import { EditorialHUD } from "./EditorialHUD";
 import { GhostCityCanvas, type GhostCityVisualState } from "./GhostCityCanvas";
@@ -42,14 +40,10 @@ export function GhostCodeExperience() {
   const [progress, setProgress] = useState(0);
   const [selectedBuildingId, setSelectedBuildingId] = useState<string | null>(null);
   const [hoveredBuilding, setHoveredBuilding] = useState<BuildingConfig | null>(null);
-  const [dossierState, setDossierState] = useState<{
-    building: BuildingConfig;
-    tab: "overview" | "demo-scan";
-  } | null>(null);
+  const [dossierBuilding, setDossierBuilding] = useState<BuildingConfig | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [brandStudioOpen, setBrandStudioOpen] = useState(false);
   const [minimapOpen, setMinimapOpen] = useState(false);
-  const [dockCollapsed, setDockCollapsed] = useState(true);
 
   // Business-customizable brand, custom .glb models & presentation state
   const [brand, setBrand] = useState<BrandOverrides>(DEFAULT_BRAND);
@@ -62,9 +56,13 @@ export function GhostCodeExperience() {
   const [xrayEnabled, setXrayEnabled] = useState(false);
   const [rainEnabled, setRainEnabled] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [timelineYear, setTimelineYear] = useState(GHOSTCODE_CONFIG.timelineRange.maxYear);
+  const timelineYear = GHOSTCODE_CONFIG.timelineRange.maxYear;
   const [cameraTelemetry, setCameraTelemetry] = useState({ x: -11.5, z: 42, heading: 0 });
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [hudHidden, setHudHidden] = useState(false);
+  const [portraitMode, setPortraitMode] = useState(false);
+  const [autoplayMode, setAutoplayMode] = useState(false);
+  const [loopFadeOpacity, setLoopFadeOpacity] = useState(0);
 
   const audioRef = useRef<GhostAmbientAudio | null>(null);
   const lenisRef = useRef<Lenis | null>(null);
@@ -83,6 +81,8 @@ export function GhostCodeExperience() {
     entered: false,
     brandName: DEFAULT_BRAND.name,
     accentHex: DEFAULT_BRAND.accentHex,
+    autoplayMode: false,
+    portraitMode: false,
     customGlb: null,
   });
 
@@ -97,6 +97,8 @@ export function GhostCodeExperience() {
     visualStateRef.current.entered = entered;
     visualStateRef.current.brandName = brand.name;
     visualStateRef.current.accentHex = brand.accentHex;
+    visualStateRef.current.autoplayMode = autoplayMode;
+    visualStateRef.current.portraitMode = portraitMode;
   }, [
     selectedBuildingId,
     xrayEnabled,
@@ -107,6 +109,8 @@ export function GhostCodeExperience() {
     entered,
     brand.name,
     brand.accentHex,
+    autoplayMode,
+    portraitMode,
   ]);
 
   // Hydrate saved brand studio config, prefers-reduced-motion & ?autostart=1
@@ -136,7 +140,20 @@ export function GhostCodeExperience() {
     mq.addEventListener("change", onMqChange);
 
     const params = new URLSearchParams(window.location.search);
-    if (params.get("autostart") === "1") {
+    const hideHud = params.get("hud") === "0";
+    const wantPortrait = params.get("aspect") === "9:16";
+    const wantAutoplay = params.get("autoplay") === "1";
+
+    if (hideHud) setHudHidden(true);
+    if (wantPortrait) {
+      setPortraitMode(true);
+      visualStateRef.current.portraitMode = true;
+    }
+    if (wantAutoplay) {
+      setAutoplayMode(true);
+      visualStateRef.current.autoplayMode = true;
+    }
+    if (params.get("autostart") === "1" || wantAutoplay || hideHud) {
       setEntered(true);
       visualStateRef.current.entered = true;
     }
@@ -214,12 +231,12 @@ export function GhostCodeExperience() {
   // Lock body scroll while preloader or modal is active
   useEffect(() => {
     if (typeof document === "undefined") return;
-    const locked = !entered || Boolean(dossierState) || paletteOpen || brandStudioOpen;
+    const locked = !entered || Boolean(dossierBuilding) || paletteOpen || brandStudioOpen;
     document.body.classList.toggle("gc-locked", locked);
     return () => {
       document.body.classList.remove("gc-locked");
     };
-  }, [entered, dossierState, paletteOpen, brandStudioOpen]);
+  }, [entered, dossierBuilding, paletteOpen, brandStudioOpen]);
 
   // Lenis smooth scroll + native scroll fallback
   useEffect(() => {
@@ -367,19 +384,9 @@ export function GhostCodeExperience() {
     setSelectedBuildingId(buildingId);
   }, []);
 
-  const handleOpenDemoScan = useCallback(() => {
-    const target =
-      GHOSTCODE_CONFIG.buildings.find((b) => b.id === selectedBuildingId) ??
-      GHOSTCODE_CONFIG.buildings[0]!;
-    setDossierState({ building: target, tab: "demo-scan" });
-  }, [selectedBuildingId]);
-
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
-      const targetTag = (ev.target as HTMLElement | null)?.tagName;
-      const isTyping = targetTag === "INPUT" || targetTag === "TEXTAREA";
-
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
         ev.preventDefault();
         if (entered) setPaletteOpen((prev) => !prev);
@@ -389,27 +396,17 @@ export function GhostCodeExperience() {
       if (ev.key === "Escape") {
         if (paletteOpen) setPaletteOpen(false);
         else if (brandStudioOpen) setBrandStudioOpen(false);
-        else if (dossierState) setDossierState(null);
+        else if (dossierBuilding) setDossierBuilding(null);
         else if (selectedBuildingId) setSelectedBuildingId(null);
-        return;
-      }
-
-      if (!isTyping && entered && ev.key.toLowerCase() === "h") {
-        setDockCollapsed((prev) => !prev);
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [entered, paletteOpen, brandStudioOpen, dossierState, selectedBuildingId]);
+  }, [entered, paletteOpen, brandStudioOpen, dossierBuilding, selectedBuildingId]);
 
   const { chapter: activeChapter, index: activeChapterIndex } = useMemo(
     () => getActiveChapter(progress, GHOSTCODE_CONFIG.chapters),
-    [progress],
-  );
-
-  const interstitial = useMemo(
-    () => getActiveInterstitial(progress, GHOSTCODE_CONFIG.interstitials),
     [progress],
   );
 
@@ -427,34 +424,61 @@ export function GhostCodeExperience() {
       else if (effectId === "day") setDayMode((v) => !v);
       else if (effectId === "rain") setRainEnabled((v) => !v);
       else if (effectId === "pulse") handleTriggerScanPulse();
-      else if (effectId === "demo-scan") handleOpenDemoScan();
+      else if (effectId === "brand-studio") setBrandStudioOpen(true);
     },
-    [handleOpenDemoScan, handleTriggerScanPulse],
+    [handleTriggerScanPulse],
   );
 
-  const modalActive = Boolean(dossierState) || brandStudioOpen;
+  const modalActive = Boolean(dossierBuilding) || brandStudioOpen;
 
   return (
-    <main className="relative w-full bg-[#060b16]">
-      {/* Full-Viewport Hyper-Realistic 3D Architectural Metropolis */}
-      <GhostCityCanvas
-        stateRef={visualStateRef}
-        onReady={() => setSceneReady(true)}
-        onSelectBuilding={handleSelectBuilding}
-        onHoverBuilding={setHoveredBuilding}
-        onCameraUpdate={setCameraTelemetry}
-        onPoseRequest={(p) => setProgress(p)}
-      />
-
-      {/* Scroll Runway driving the choreographed non-linear cinema flight */}
+    <main className="relative w-full bg-[#0B0D10]">
+      {/* Portrait 9:16 capture wrapper centers stage nicely on wide monitors */}
       <div
-        style={{ height: `${GHOSTCODE_CONFIG.scrollLengthVh}vh` }}
+        className={
+          portraitMode
+            ? "fixed inset-0 z-0 flex items-center justify-center bg-[#060709]"
+            : "fixed inset-0 z-0"
+        }
+      >
+        <div
+          className={
+            portraitMode
+              ? "relative h-full w-auto aspect-[9/16] max-w-full overflow-hidden bg-[#0B0D10]"
+              : "relative h-full w-full overflow-hidden bg-[#0B0D10]"
+          }
+        >
+          {/* Full-Viewport Continuous 5-Act Architectural Spine */}
+          <GhostCityCanvas
+            stateRef={visualStateRef}
+            onReady={() => setSceneReady(true)}
+            onSelectBuilding={handleSelectBuilding}
+            onHoverBuilding={setHoveredBuilding}
+            onCameraUpdate={setCameraTelemetry}
+            onPoseRequest={(p) => setProgress(p)}
+            onLoopFade={(op) => setLoopFadeOpacity(op)}
+          />
+        </div>
+      </div>
+
+      {/* Seamless 12s Autoplay Loop Mist Wipe */}
+      {loopFadeOpacity > 0.005 ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-40 bg-[#0B0D10]"
+          style={{ opacity: loopFadeOpacity }}
+        />
+      ) : null}
+
+      {/* Scroll Runway driving the continuous damped camera flight */}
+      <div
+        style={{ height: autoplayMode ? "100vh" : `${GHOSTCODE_CONFIG.scrollLengthVh}vh` }}
         className="pointer-events-none relative z-10 w-full"
         aria-hidden="true"
       />
 
       {/* Preloader Curtain */}
-      {!entered ? (
+      {!entered && !hudHidden ? (
         <Preloader
           ready={sceneReady}
           soundEnabled={soundEnabled}
@@ -463,53 +487,34 @@ export function GhostCodeExperience() {
         />
       ) : null}
 
-      {/* Executive Editorial Story HUD */}
-      <EditorialHUD
-        entered={entered && !modalActive}
-        progress={progress}
-        brand={brand}
-        activeChapter={activeChapter}
-        activeChapterIndex={activeChapterIndex}
-        interstitial={interstitial}
-        selectedBuilding={selectedBuilding}
-        dayMode={dayMode}
-        soundEnabled={soundEnabled}
-        minimapOpen={minimapOpen}
-        autoTour={autoTour}
-        pitchMode={pitchMode}
-        onOpenSearch={() => setPaletteOpen(true)}
-        onOpenBrandStudio={() => setBrandStudioOpen(true)}
-        onToggleAutoTour={() => {
-          if (progress >= 0.98) scrollToProgress(0);
-          setAutoTour((v) => !v);
-        }}
-        onToggleDayMode={() => setDayMode((v) => !v)}
-        onToggleSound={handleToggleSound}
-        onJumpToChapter={scrollToProgress}
-        onClearBuilding={() => setSelectedBuildingId(null)}
-        onOpenDossier={(b) => setDossierState({ building: b, tab: "overview" })}
-        onWatchAgain={() => scrollToProgress(0)}
-      />
+      {/* Editorial Monograph Story HUD (hidden when ?hud=0) */}
+      {!hudHidden ? (
+        <EditorialHUD
+          entered={entered && !modalActive}
+          progress={progress}
+          brand={brand}
+          activeChapter={activeChapter}
+          activeChapterIndex={activeChapterIndex}
+          selectedBuilding={selectedBuilding}
+          dayMode={dayMode}
+          autoTour={autoTour || autoplayMode}
+          onOpenIndex={() => setPaletteOpen(true)}
+          onToggleAutoTour={() => {
+            if (autoplayMode) {
+              setAutoplayMode(false);
+              return;
+            }
+            if (progress >= 0.98) scrollToProgress(0);
+            setAutoTour((v) => !v);
+          }}
+          onJumpToChapter={scrollToProgress}
+          onClearBuilding={() => setSelectedBuildingId(null)}
+          onOpenDossier={(b) => setDossierBuilding(b)}
+          onWatchAgain={() => scrollToProgress(0)}
+        />
+      ) : null}
 
-      {/* Collapsible Architectural Control Dock (quiet by default for client showcase) */}
-      <ControlDock
-        entered={entered && !modalActive && !pitchMode}
-        collapsed={dockCollapsed}
-        dayMode={dayMode}
-        xrayEnabled={xrayEnabled}
-        rainEnabled={rainEnabled}
-        minimapOpen={minimapOpen}
-        timelineYear={timelineYear}
-        onToggleCollapse={() => setDockCollapsed((v) => !v)}
-        onToggleXray={() => setXrayEnabled((v) => !v)}
-        onToggleRain={() => setRainEnabled((v) => !v)}
-        onTriggerScanPulse={handleTriggerScanPulse}
-        onToggleMinimap={() => setMinimapOpen((v) => !v)}
-        onOpenDemoScan={handleOpenDemoScan}
-        onChangeTimelineYear={setTimelineYear}
-      />
-
-      {/* Interactive SVG Minimap Jump Radar */}
+      {/* Interactive SVG Minimap Jump Radar (when toggled) */}
       <MinimapOverlay
         open={entered && minimapOpen && !modalActive}
         dayMode={dayMode}
@@ -520,7 +525,7 @@ export function GhostCodeExperience() {
         onClose={() => setMinimapOpen(false)}
       />
 
-      {/* Command Palette (Ctrl+K / Cmd+K) */}
+      {/* Index & Command Palette (Ctrl+K / Cmd+K) */}
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
@@ -529,7 +534,7 @@ export function GhostCodeExperience() {
         onExecuteEffect={handleExecuteEffect}
       />
 
-      {/* Live Business Brand Studio Drawer */}
+      {/* Live Brand Studio Drawer (accessible from Index) */}
       <BrandStudioDrawer
         open={brandStudioOpen}
         brand={brand}
@@ -550,19 +555,17 @@ export function GhostCodeExperience() {
         onFlyToBuilding={(id) => setSelectedBuildingId(id)}
       />
 
-      {/* Full-Screen Museum Architecture Dossier */}
+      {/* On-Demand Right Slide-Over Monograph Dossier */}
       <ArchitectureDossier
-        building={dossierState?.building ?? null}
-        initialTab={dossierState?.tab ?? "overview"}
-        onClose={() => setDossierState(null)}
+        building={dossierBuilding}
+        onClose={() => setDossierBuilding(null)}
         onFlyToBuilding={(id) => setSelectedBuildingId(id)}
-        onTriggerScanPulse={handleTriggerScanPulse}
       />
 
-      {/* Fine-Pointer Contextual Cursor */}
+      {/* Fine-Pointer Contextual Cursor (hidden during ?hud=0 capture) */}
       <CustomCursor
-        enabled={entered && !paletteOpen && !modalActive}
-        label={hoveredBuilding ? `Inspect ${hoveredBuilding.code}` : null}
+        enabled={entered && !hudHidden && !autoplayMode && !paletteOpen && !modalActive}
+        label={hoveredBuilding ? `Plate ${hoveredBuilding.code}` : null}
       />
     </main>
   );
